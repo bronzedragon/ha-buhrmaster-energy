@@ -1,0 +1,22 @@
+## v0.1.3
+
+- Prepare initial repository-backed prerelease and validation workflows.
+- Explicitly document that transaction history is optional and is not polled in this version.
+- Preserve approved branding, entity identifiers and account logic.
+- Live authentication, HA runtime and hosted CI still require verification.
+
+## v0.1.2
+
+- Add approved connected-home flame branding in 256 × 256 and 512 × 512 PNG formats.
+- Preserve existing authentication and entity behavior.
+- Local brand images are supported by Home Assistant 2026.3 and newer.
+
+# Changelog
+
+## 0.1.1 (preview)
+- Verify the portal login contract against the captured logged-out form before submitting credentials.
+- Detect HTTP 200 login pages returned at authenticated URLs and refresh the session once.
+- Keep v0.1.0 entity keys and credit accounting unchanged.
+- Add seven authentication regression tests (27 standalone tests total).
+- Live login and Home Assistant runtime are still unverified.
+- Transaction history, billing, and price sensors remain deferred until the relevant page layouts are captured.

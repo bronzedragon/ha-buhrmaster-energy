@@ -1,0 +1,43 @@
+from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
+from homeassistant.const import UnitOfVolume
+from .entity import BuhrmasterEntity
+from .parser import balance_fields
+
+# key, name, device class, unit, state class, accessor, enum options, default enabled
+M = SensorDeviceClass.MONETARY
+D = SensorDeviceClass.DATE
+V = SensorDeviceClass.VOLUME
+S = SensorDeviceClass.VOLUME_STORAGE
+E = SensorDeviceClass.ENUM
+SPECS = [
+ ('account_balance','Account Balance',M,'USD',None,lambda s:s.account.balance,None,True),
+ ('account_balance_date','Account Balance Date',D,None,None,lambda s:s.account.balance_date,None,True),
+ ('credit_balance','Credit Balance',M,'USD',None,lambda s:balance_fields(s.account.balance)['credit_balance'],None,True),
+ ('outstanding_balance','Outstanding Balance',M,'USD',None,lambda s:balance_fields(s.account.balance)['outstanding_balance'],None,True),
+ ('account_status','Account Status',E,None,None,lambda s:balance_fields(s.account.balance)['account_status'],['credit','outstanding','settled'],True),
+ ('last_payment_amount','Last Payment Amount',M,'USD',None,lambda s:s.account.last_payment_amount,None,True),
+ ('last_payment_date','Last Payment Date',D,None,None,lambda s:s.account.last_payment_date,None,True),
+ ('tank_capacity','Tank Capacity',S,UnitOfVolume.GALLONS,None,lambda s:s.delivery.tank_capacity_gal,None,False),
+ ('fuel_type','Fuel Type',None,None,None,lambda s:s.delivery.fuel_type,None,True),
+ ('delivery_type','Delivery Type',None,None,None,lambda s:s.delivery.delivery_type,None,True),
+ ('last_delivery_date','Last Delivery Date',D,None,None,lambda s:s.delivery.last_delivery_date,None,True),
+ ('last_delivery_volume','Last Delivery Volume',V,UnitOfVolume.GALLONS,None,lambda s:s.delivery.last_delivery_volume_gal,None,True),
+]
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    async_add_entities(BuhrmasterSensor(entry.runtime_data,spec) for spec in SPECS)
+
+class BuhrmasterSensor(BuhrmasterEntity,SensorEntity):
+    def __init__(self,coordinator,spec):
+        key,name,device,unit,state,accessor,options,enabled = spec
+        super().__init__(coordinator,key)
+        self._attr_name = name
+        self._attr_device_class = device
+        self._attr_native_unit_of_measurement = unit
+        self._attr_state_class = state
+        self._attr_options = options
+        self._attr_entity_registry_enabled_default = enabled
+        self.accessor = accessor
+    @property
+    def native_value(self):
+        return self.accessor(self.coordinator.data)
