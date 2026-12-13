@@ -1,3 +1,10 @@
+## v0.1.5
+
+- Add a fuel classification registry and metadata attributes to Fuel Type without adding entities.
+- Preserve hyphenated fuel names when splitting the depot, including on-road and off-road diesel.
+- Keep unknown products visible; defer energy conversions, pricing and Bioheat blend calculations.
+- Add synthetic classification and parser regression tests.
+
 ## v0.1.4
 
 - Split the portal fuel label at the first hyphen into Fuel Type and Fuel Depot sensors.

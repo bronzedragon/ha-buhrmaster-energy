@@ -4,6 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 import re
 from bs4 import BeautifulSoup
+from .fuels import split_fuel_label
 
 
 class PortalParseError(ValueError):
@@ -115,12 +116,11 @@ def parse_delivery_summary(html: str) -> DeliverySummary:
     if any(key not in fields for key in required):
         raise PortalParseError('Missing required delivery fields')
     delivered, amount = fields['Last Delivery Date'], fields['Last Delivery Amount']
-    fuel_type, _, depot = fields['Fuel Type'].partition('-')
-    fuel_type, depot = fuel_type.strip(), depot.strip()
+    fuel_type, depot = split_fuel_label(fields['Fuel Type'])
     return DeliverySummary(_gallons(fields['Tank Size']), fuel_type, fields['Delivery Type'],
                            None if _optional(delivered) else _date(delivered),
                            None if _optional(amount) else _gallons(amount),
-                           fuel_depot=None if _optional(depot) else depot)
+                           fuel_depot=depot)
 
 
 def balance_fields(balance: Decimal):

@@ -2,6 +2,7 @@ from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.const import UnitOfVolume
 from .entity import BuhrmasterEntity
 from .parser import balance_fields
+from .fuels import classify_fuel
 
 # key, name, device class, unit, state class, accessor, enum options, default enabled
 M = SensorDeviceClass.MONETARY
@@ -32,6 +33,7 @@ class BuhrmasterSensor(BuhrmasterEntity,SensorEntity):
     def __init__(self,coordinator,spec):
         key,name,device,unit,state,accessor,options,enabled = spec
         super().__init__(coordinator,key)
+        self._fuel_metadata = key == 'fuel_type'
         self._attr_name = name
         self._attr_device_class = device
         self._attr_native_unit_of_measurement = unit
@@ -39,6 +41,18 @@ class BuhrmasterSensor(BuhrmasterEntity,SensorEntity):
         self._attr_options = options
         self._attr_entity_registry_enabled_default = enabled
         self.accessor = accessor
+    @property
+    def extra_state_attributes(self):
+        if not self._fuel_metadata:
+            return None
+        profile = classify_fuel(self.coordinator.data.delivery.fuel_type)
+        return {
+            'fuel_identifier': profile.identifier,
+            'fuel_category': profile.category,
+            'energy_conversion_units': list(profile.energy_conversion_units),
+            'requires_blend_information': profile.requires_blend,
+        }
+
     @property
     def native_value(self):
         return self.accessor(self.coordinator.data)
