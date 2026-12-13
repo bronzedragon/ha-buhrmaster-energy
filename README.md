@@ -1,4 +1,4 @@
-# Buhrmaster Energy (v0.1.6 preview)
+# Buhrmaster Energy (v0.2.0 preview)
 
 Unofficial read-only Home Assistant integration for Buhrmaster Energy Group. Not affiliated with the provider. The account and delivery parsers were checked against captured portal responses; live authentication and Home Assistant runtime are not yet verified.
 
@@ -27,7 +27,15 @@ Other factors use [DOE AFDC fuel properties](https://afdc.energy.gov/fuels/prope
 ## Development
 Run `python -m pip install aiohttp beautifulsoup4==4.14.3 pytest` then `python -m pytest -q`. Synthetic fixtures only. CI workflows for HACS (branding ignored for now), Hassfest and unit tests are included and run on GitHub. Minimum Home Assistant version is provisional pending runtime verification.
 
-Transaction history is optional and is not fetched in this release; accounts without history are supported by the core polling path. Actual fuel pricing and history sensors are deferred until representative sanitized records become available. Next: validate live login and add optional history parsing. No raw captures or account-specific identifiers are included.
+## Optional transaction history and billing
+
+After a successful core refresh, the client attempts read-only GET requests for the transaction history and billing/payments pages. These are nonessential: optional HTTP, authentication, account identity or layout failures do not invalidate core account and delivery data. No additional login is attempted for optional pages. Configuration validation still uses only the core pages.
+
+Two diagnostic sensors report Transaction History Status and Billing Status. An explicit empty-result message in the expected transaction history page can produce `empty` and `visible_transaction_count: 0`. Empty messages are provisional synthetic patterns, not confirmed portal markup. The count describes only the displayed result, not all-time transactions. Missing or unknown markup, populated unverified tables and billing layouts report `unverified`, with unknown count. A successful billing GET does not establish any billing amounts. An account without transactions remains supported.
+
+The versioned per-config-entry local archive supports stable provider transaction IDs, signed Decimal amounts, dates, classification, deduplication and correction upserts. Empty pages do not erase previously stored records. No real populated transaction records are imported until their layout and stable identifiers are verified. The archive is removed with its config entry; raw HTML, credentials, payment information and account-specific captures are not stored in the archive. No historical statistics or actual unit prices are generated.
+
+Next: verify sanitized authenticated empty/populated transaction and billing markup, then implement provider-specific field mapping. No raw captures or account-specific identifiers are included.
 
 ## Branding
 

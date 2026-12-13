@@ -23,3 +23,7 @@ async def async_unload_entry(hass, entry):
         await entry.runtime_data.client.session.close()
         return True
     return False
+
+async def async_remove_entry(hass, entry):
+    from .storage import history_store
+    await history_store(hass, entry.entry_id).async_remove()

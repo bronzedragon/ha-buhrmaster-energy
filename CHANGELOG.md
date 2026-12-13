@@ -1,3 +1,11 @@
+## v0.2.0
+
+- Add failure-isolated optional transaction and billing page retrieval after core polling.
+- Add two diagnostic status sensors; recognize provisional explicit empty messages without interpreting unknown pages as zero.
+- Add normalized transaction models and versioned per-entry archival/upsert groundwork; never erase history from empty responses.
+- Defer populated transaction and billing amount parsing pending authenticated representative layouts.
+- Keep all existing IDs, conversion behavior and read-only account access.
+
 ## v0.1.6
 
 - Add Decimal-based volume, HHV/LHV energy and future unit-price conversion helpers.

@@ -5,4 +5,6 @@ async def async_get_config_entry_diagnostics(hass,entry):
     c = entry.runtime_data
     return {'version': VERSION, 'last_update_success': c.last_update_success,
             'data_loaded': c.data is not None, 'poll_interval_seconds': int(UPDATE_INTERVAL.total_seconds()),
-            'single_account_only': True}
+            'single_account_only': True,
+            'history_status': c.data.optional.history.status.value if c.data else 'not_checked',
+            'billing_status': c.data.optional.billing.value if c.data else 'not_checked'}

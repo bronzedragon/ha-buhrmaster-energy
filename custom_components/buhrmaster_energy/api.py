@@ -6,6 +6,7 @@ import asyncio
 import aiohttp
 from bs4 import BeautifulSoup
 from .const import BASE_URL
+from .history import HistoryResult, OptionalPages, PageStatus, parse_history_page
 from .parser import (AccountSummary, DeliverySummary, PortalParseError,
                      parse_account_summary, parse_delivery_summary)
 
@@ -17,6 +18,8 @@ class AccountChanged(PortalError): pass
 LOGIN = '/my-account/'
 SUMMARY = '/account-summary/'
 DELIVERY = '/account-delivery-information/'
+HISTORY = '/account-transaction-history/'
+BILLING = '/account-billing-payments/'
 
 def safe_url(url):
     p = urlsplit(url)
@@ -97,6 +100,7 @@ class Snapshot:
     account_key: str
     account: AccountSummary
     delivery: DeliverySummary
+    optional: OptionalPages = OptionalPages()
 
 class Client:
     def __init__(self, session, username, password):
@@ -157,3 +161,34 @@ class Client:
                 return await asyncio.to_thread(parse)
             except PortalParseError as exc:
                 raise UnsupportedPortal('Portal page layout changed') from exc
+
+    async def optional_pages(self, expected_account_key):
+        """Read optional pages without re-login or changing core snapshot status."""
+        async def read(path):
+            try:
+                html = await self._page(path)
+                try:
+                    key = await asyncio.to_thread(account_key, html)
+                except UnsupportedPortal:
+                    return PageStatus.UNVERIFIED, None
+                if key != expected_account_key:
+                    return PageStatus.ACCOUNT_MISMATCH, None
+                return PageStatus.AVAILABLE, html
+            except AuthError:
+                return PageStatus.AUTH_REQUIRED, None
+            except UnsupportedPortal:
+                return PageStatus.UNVERIFIED, None
+            except (PortalError, aiohttp.ClientError, TimeoutError, UnicodeError):
+                return PageStatus.UNAVAILABLE, None
+
+        async with self.lock:
+            status, html = await read(HISTORY)
+            history = (await asyncio.to_thread(parse_history_page, html)
+                       if html is not None else HistoryResult(status))
+            if status in (PageStatus.AUTH_REQUIRED, PageStatus.ACCOUNT_MISMATCH):
+                return OptionalPages(history, PageStatus.NOT_CHECKED)
+            billing_status, _ = await read(BILLING)
+            # A successful GET and matching account are not proof of billing fields.
+            if billing_status == PageStatus.AVAILABLE:
+                billing_status = PageStatus.UNVERIFIED
+            return OptionalPages(history, billing_status)

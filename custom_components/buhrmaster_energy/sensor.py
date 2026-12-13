@@ -3,6 +3,8 @@ from homeassistant.const import UnitOfVolume
 from .entity import BuhrmasterEntity
 from .parser import balance_fields
 from .fuels import classify_fuel
+from .history import PageStatus
+from homeassistant.helpers.entity import EntityCategory
 from .conversions import conversion_attributes, delivery_conversion_attributes
 
 # key, name, device class, unit, state class, accessor, enum options, default enabled
@@ -25,6 +27,8 @@ SPECS = [
  ('delivery_type','Delivery Type',None,None,None,lambda s:s.delivery.delivery_type,None,True),
  ('last_delivery_date','Last Delivery Date',D,None,None,lambda s:s.delivery.last_delivery_date,None,True),
  ('last_delivery_volume','Last Delivery Volume',V,UnitOfVolume.GALLONS,None,lambda s:s.delivery.last_delivery_volume_gal,None,True),
+ ('transaction_history_status','Transaction History Status',E,None,None,lambda s:s.optional.history.status.value,[v.value for v in PageStatus],True),
+ ('billing_status','Billing Status',E,None,None,lambda s:s.optional.billing.value,[v.value for v in PageStatus],True),
 ]
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -34,6 +38,9 @@ class BuhrmasterSensor(BuhrmasterEntity,SensorEntity):
     def __init__(self,coordinator,spec):
         key,name,device,unit,state,accessor,options,enabled = spec
         super().__init__(coordinator,key)
+        self._history_metadata = key == 'transaction_history_status'
+        if key in ('transaction_history_status', 'billing_status'):
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
         self._fuel_metadata = key == 'fuel_type'
         self._delivery_metadata = key == 'last_delivery_volume'
         self._attr_name = name
@@ -45,6 +52,8 @@ class BuhrmasterSensor(BuhrmasterEntity,SensorEntity):
         self.accessor = accessor
     @property
     def extra_state_attributes(self):
+        if self._history_metadata:
+            return {'visible_transaction_count': self.coordinator.data.optional.history.visible_count}
         if self._delivery_metadata:
             delivery = self.coordinator.data.delivery
             return delivery_conversion_attributes(delivery.last_delivery_volume_gal, delivery.fuel_type)
