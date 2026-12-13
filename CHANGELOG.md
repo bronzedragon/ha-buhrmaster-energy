@@ -1,5 +1,8 @@
 ## v0.1.3
 
+- Correct manifest ordering and add energy/cloud discovery metadata.
+- Allow Beautiful Soup versions starting at 4.14.3 to avoid conflicts with Home Assistant's dependency constraints; exercise 4.14.3 and 4.15.0 in CI.
+
 - Prepare initial repository-backed prerelease and validation workflows.
 - Explicitly document that transaction history is optional and is not polled in this version.
 - Preserve approved branding, entity identifiers and account logic.
