@@ -1,3 +1,11 @@
+## v0.1.6
+
+- Add Decimal-based volume, HHV/LHV energy and future unit-price conversion helpers.
+- Match Tank Utility NG and NYSERDA accounting constants; document approximate vapor convention and external reference sources.
+- Add estimated reference factors and converted delivery quantities as attributes, not consumption sensors.
+- Require explicit Bioheat blend percentage, reject invalid values and preserve missing values.
+- Add conversion regression tests; no new entities or portal requests.
+
 ## v0.1.5
 
 - Add a fuel classification registry and metadata attributes to Fuel Type without adding entities.

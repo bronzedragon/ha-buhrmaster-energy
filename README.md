@@ -1,4 +1,4 @@
-# Buhrmaster Energy (v0.1.5 preview)
+# Buhrmaster Energy (v0.1.6 preview)
 
 Unofficial read-only Home Assistant integration for Buhrmaster Energy Group. Not affiliated with the provider. The account and delivery parsers were checked against captured portal responses; live authentication and Home Assistant runtime are not yet verified.
 
@@ -14,7 +14,15 @@ Account balance, balance date, credit balance, outstanding balance, account stat
 
 ## Fuel classification
 
-Fuel Type retains the provider's spelling and includes attributes `fuel_identifier`, `fuel_category`, `energy_conversion_units`, and `requires_blend_information`. Recognized products include propane, premium heating oil, Bioheat, kerosene, on-road diesel, off-road diesel, generic diesel, gasoline and Fuel Ox. Fuel Ox is an additive; unknown products and additives have no energy conversion eligibility. Bioheat requires blend information. The unit list describes eligibility for a future conversion framework, not available price or energy sensors. No heating values, prices or transactions are invented. Only the propane account layout has been verified; other labels are synthetic test cases.
+Fuel Type retains the provider's spelling and includes attributes `fuel_identifier`, `fuel_category`, `energy_conversion_units`, and `requires_blend_information`. Recognized products include propane, premium heating oil, Bioheat, kerosene, on-road diesel, off-road diesel, generic diesel, gasoline and Fuel Ox. Fuel Ox is an additive; unknown products and additives have no energy conversion eligibility. Bioheat requires blend information. The unit list describes conversion eligibility, not standalone price or energy sensors. No purchase prices or transactions are invented. Only the propane account layout has been verified; other labels are synthetic test cases.
+
+## Fuel conversions
+
+The default thermal basis is higher heating value (HHV); lower heating value (LHV) is also available as an estimate. Fuel Type exposes factors and source links. Last Delivery Volume exposes derived liters, HHV/LHV kWh and propane vapor ft³ as attributes; these are purchased quantities, never consumption or cumulative statistics. No new entities are created.
+
+Compatibility defaults: 26.8 kWh/gal propane and 35.97 vapor ft³/gal match [Tank Utility NG](https://github.com/bronzedragon/home-assistant-tank-utility-ng/blob/main/custom_components/tank_utility_ng/const.py); 35.97 ft³/gal, 40.7 kWh/gal heating oil and 39.56 kWh/gal kerosene match [NYSERDA Heating Fuels](https://github.com/bronzedragon/ha-nyserda-heating-fuels/blob/main/custom_components/nyserda_heating_fuels/sensor.py). The legacy vapor factor has no documented temperature/pressure reference; it is an approximate accounting convention, not a standard-condition gas measurement. US gallon = 3.785411784 L.
+
+Other factors use [DOE AFDC fuel properties](https://afdc.energy.gov/fuels/properties) and [ORNL Transportation Energy Data Book edition 38, Table B.4](https://info.ornl.gov/sites/publications/Files/Pub132663.pdf). The LHV factors for heating oil and kerosene are representative distillate and kerosene-type jet fuel proxies; gasoline uses the midpoint of the AFDC gasoline/E10 range. All heating values are estimates, not supplier-certified composition or useful heat output. Bioheat conversion requires an explicitly supplied biodiesel volume percentage (0–100); the portal does not report a blend, so its energy attributes stay unknown. Unknown fuels and additives have no energy factors. Price conversion helpers are ready for later transaction support, but no price sensors are populated.
 
 ## Development
 Run `python -m pip install aiohttp beautifulsoup4==4.14.3 pytest` then `python -m pytest -q`. Synthetic fixtures only. CI workflows for HACS (branding ignored for now), Hassfest and unit tests are included and run on GitHub. Minimum Home Assistant version is provisional pending runtime verification.
