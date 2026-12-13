@@ -1,3 +1,9 @@
+## v0.1.4
+
+- Split the portal fuel label at the first hyphen into Fuel Type and Fuel Depot sensors.
+- Preserve the existing Fuel Type entity unique ID; enable the new Fuel Depot sensor by default.
+- Handle absent depot information as unknown and test whitespace and hyphenated depot names.
+
 ## v0.1.3
 
 - Correct manifest ordering and add energy/cloud discovery metadata.

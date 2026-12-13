@@ -19,6 +19,7 @@ SPECS = [
  ('last_payment_date','Last Payment Date',D,None,None,lambda s:s.account.last_payment_date,None,True),
  ('tank_capacity','Tank Capacity',S,UnitOfVolume.GALLONS,None,lambda s:s.delivery.tank_capacity_gal,None,False),
  ('fuel_type','Fuel Type',None,None,None,lambda s:s.delivery.fuel_type,None,True),
+ ('fuel_depot','Fuel Depot',None,None,None,lambda s:s.delivery.fuel_depot,None,True),
  ('delivery_type','Delivery Type',None,None,None,lambda s:s.delivery.delivery_type,None,True),
  ('last_delivery_date','Last Delivery Date',D,None,None,lambda s:s.delivery.last_delivery_date,None,True),
  ('last_delivery_volume','Last Delivery Volume',V,UnitOfVolume.GALLONS,None,lambda s:s.delivery.last_delivery_volume_gal,None,True),

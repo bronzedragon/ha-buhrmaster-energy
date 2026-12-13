@@ -26,6 +26,7 @@ class DeliverySummary:
     delivery_type: str
     last_delivery_date: date | None
     last_delivery_volume_gal: Decimal | None
+    fuel_depot: str | None = None
 
 
 def _page(html: str, heading: str):
@@ -114,9 +115,12 @@ def parse_delivery_summary(html: str) -> DeliverySummary:
     if any(key not in fields for key in required):
         raise PortalParseError('Missing required delivery fields')
     delivered, amount = fields['Last Delivery Date'], fields['Last Delivery Amount']
-    return DeliverySummary(_gallons(fields['Tank Size']), fields['Fuel Type'], fields['Delivery Type'],
+    fuel_type, _, depot = fields['Fuel Type'].partition('-')
+    fuel_type, depot = fuel_type.strip(), depot.strip()
+    return DeliverySummary(_gallons(fields['Tank Size']), fuel_type, fields['Delivery Type'],
                            None if _optional(delivered) else _date(delivered),
-                           None if _optional(amount) else _gallons(amount))
+                           None if _optional(amount) else _gallons(amount),
+                           fuel_depot=None if _optional(depot) else depot)
 
 
 def balance_fields(balance: Decimal):

@@ -27,7 +27,24 @@ class Tests(unittest.TestCase):
         self.assertEqual(d.last_delivery_volume_gal, Decimal('125.5'))
         self.assertEqual(d.last_delivery_date, date(2026,9,29))
         self.assertEqual(d.delivery_type, 'Automatic')
-        self.assertEqual(d.fuel_type, 'Propane - Example')
+        self.assertEqual(d.fuel_type, 'Propane')
+        self.assertEqual(d.fuel_depot, 'Example')
+
+    def test_fuel_type_and_depot(self):
+        for raw, fuel, depot in [
+            ('Propane - Saratoga', 'Propane', 'Saratoga'),
+            ('Heating Oil - Scotia', 'Heating Oil', 'Scotia'),
+            ('Propane-Saratoga', 'Propane', 'Saratoga'),
+            ('  Propane  -  Saratoga  ', 'Propane', 'Saratoga'),
+            ('Propane - North-East', 'Propane', 'North-East'),
+            ('Propane', 'Propane', None),
+            ('Propane - ', 'Propane', None),
+            ('Propane - N/A', 'Propane', None),
+        ]:
+            with self.subTest(raw=raw):
+                d = parse_delivery_summary(DELIVERY.replace('Propane - Example', raw))
+                self.assertEqual(d.fuel_type, fuel)
+                self.assertEqual(d.fuel_depot, depot)
     def test_login_page(self):
         with self.assertRaises(PortalParseError):
             parse_account_summary('<h1>My Account</h1>')
