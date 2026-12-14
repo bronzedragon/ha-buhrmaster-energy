@@ -39,7 +39,7 @@ _REGISTRY = (
 _ALIASES = {
     normalize_label(alias): profile
     for profile, aliases in _REGISTRY
-    for alias in aliases
+    for alias in (*aliases, profile.identifier)
 }
 _UNKNOWN = FuelProfile("unknown", "unknown")
 _DASH = r"[-‐‑‒–—−]"

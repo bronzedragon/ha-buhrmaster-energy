@@ -40,6 +40,11 @@ class Transaction:
     amount: Decimal
     fuel_identifier: str | None = None
     volume_gal: Decimal | None = None
+    # Set only from an explicitly verified fuel line subtotal, net of fuel discounts
+    # and excluding tax, non-fuel fees and payments. Never copy account amount.
+    fuel_subtotal: Decimal | None = None
+    currency: str | None = None
+    biodiesel_percent: Decimal | None = None
 
     def __post_init__(self):
         if not isinstance(self.provider_id, str) or not self.provider_id.strip():
@@ -56,6 +61,25 @@ class Transaction:
         if self.fuel_identifier is not None and not isinstance(self.fuel_identifier, str):
             raise ValueError("Invalid fuel identifier")
 
+        if self.fuel_subtotal is not None and (
+            not isinstance(self.fuel_subtotal, Decimal)
+            or not self.fuel_subtotal.is_finite() or self.fuel_subtotal < 0
+        ):
+            raise ValueError("Invalid fuel subtotal")
+        if self.currency is not None and (
+            not isinstance(self.currency, str) or len(self.currency) != 3
+            or not self.currency.isascii() or not self.currency.isalpha()
+            or self.currency != self.currency.upper()
+        ):
+            raise ValueError("Invalid currency code")
+        if self.biodiesel_percent is not None and (
+            not isinstance(self.biodiesel_percent, Decimal)
+            or not self.biodiesel_percent.is_finite()
+            or not 0 <= self.biodiesel_percent <= 100
+            or self.fuel_identifier != "bioheat"
+        ):
+            raise ValueError("Invalid Bioheat blend")
+
     def to_dict(self):
         return {
             "provider_id": self.provider_id,
@@ -64,6 +88,9 @@ class Transaction:
             "amount": str(self.amount),
             "fuel_identifier": self.fuel_identifier,
             "volume_gal": None if self.volume_gal is None else str(self.volume_gal),
+            "fuel_subtotal": None if self.fuel_subtotal is None else str(self.fuel_subtotal),
+            "currency": self.currency,
+            "biodiesel_percent": None if self.biodiesel_percent is None else str(self.biodiesel_percent),
         }
 
     @classmethod
@@ -71,7 +98,10 @@ class Transaction:
         return cls(raw["provider_id"], date.fromisoformat(raw["posted_on"]),
                    TransactionKind(raw["kind"]), Decimal(raw["amount"]),
                    raw.get("fuel_identifier"),
-                   None if raw.get("volume_gal") is None else Decimal(raw["volume_gal"]))
+                   None if raw.get("volume_gal") is None else Decimal(raw["volume_gal"]),
+                   None if raw.get("fuel_subtotal") is None else Decimal(raw["fuel_subtotal"]),
+                   raw.get("currency"),
+                   None if raw.get("biodiesel_percent") is None else Decimal(raw["biodiesel_percent"]))
 
 
 @dataclass(frozen=True)

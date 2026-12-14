@@ -1,3 +1,11 @@
+## v0.2.1
+
+- Add three last-purchase price sensors (USD/gal, HHV USD/kWh, propane vapor USD/ft³), with the vapor sensor disabled by default.
+- Require an explicit fuel-only subtotal, USD currency, matching fuel and positive gallons; never derive prices from generic ledger amounts.
+- Select the latest dated matching delivery conservatively; suppress prices on unverified history, ambiguous dates or missing charge details.
+- Preserve archive compatibility, add optional blend metadata, recognize canonical fuel identifiers and add regression tests.
+- Actual portal price population remains blocked on verified populated records; no synthetic prices or consumption statistics.
+
 ## v0.2.0
 
 - Add failure-isolated optional transaction and billing page retrieval after core polling.

@@ -6,6 +6,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import AuthError, PortalError
 from .const import DOMAIN, UPDATE_INTERVAL
 from .storage import TransactionArchive
+from .history import OptionalPages, HistoryResult, PageStatus
+from .pricing import PurchasePrices, latest_purchase_prices
 
 class Coordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry, client):
@@ -24,9 +26,17 @@ class Coordinator(DataUpdateCoordinator):
             raise UpdateFailed('Unable to retrieve Buhrmaster account data') from None
         if data.account_key != self.account_key:
             raise UpdateFailed('Unexpected account identity')
-        optional = await self.client.optional_pages(self.account_key)
         try:
-            await self.archive.async_update(optional.history)
-        except Exception:  # Archive failures must not interrupt core telemetry.
-            logging.getLogger(__name__).warning('Unable to update local transaction archive')
-        return replace(data, optional=optional)
+            optional = await self.client.optional_pages(self.account_key)
+        except Exception:
+            # Unexpected optional parser failures must not invalidate core data.
+            logging.getLogger(__name__).warning('Unable to read optional Buhrmaster pages')
+            optional = OptionalPages(HistoryResult(PageStatus.UNAVAILABLE), PageStatus.UNAVAILABLE)
+        prices = PurchasePrices(status='history_unverified')
+        try:
+            records = await self.archive.async_update(optional.history)
+            prices = latest_purchase_prices(optional.history.status, records or (), data.delivery.fuel_type)
+        except Exception:  # Archive/pricing failures must not interrupt core telemetry.
+            prices = PurchasePrices(status='archive_unavailable')
+            logging.getLogger(__name__).warning('Unable to update local transaction archive or purchase prices')
+        return replace(data, optional=optional, prices=prices)

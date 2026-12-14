@@ -29,6 +29,9 @@ SPECS = [
  ('last_delivery_volume','Last Delivery Volume',V,UnitOfVolume.GALLONS,None,lambda s:s.delivery.last_delivery_volume_gal,None,True),
  ('transaction_history_status','Transaction History Status',E,None,None,lambda s:s.optional.history.status.value,[v.value for v in PageStatus],True),
  ('billing_status','Billing Status',E,None,None,lambda s:s.optional.billing.value,[v.value for v in PageStatus],True),
+ ('last_purchase_price_per_gal','Last Purchase Price USD/gal',None,'USD/gal',None,lambda s:s.prices.per_gal,None,True),
+ ('last_purchase_price_per_kwh','Last Purchase Price USD/kWh',None,'USD/kWh',None,lambda s:s.prices.per_kwh,None,True),
+ ('last_purchase_price_per_ft3','Last Purchase Price USD/ft³',None,'USD/ft³',None,lambda s:s.prices.per_ft3,None,False),
 ]
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -39,6 +42,8 @@ class BuhrmasterSensor(BuhrmasterEntity,SensorEntity):
         key,name,device,unit,state,accessor,options,enabled = spec
         super().__init__(coordinator,key)
         self._history_metadata = key == 'transaction_history_status'
+        self._price_metadata = key.startswith('last_purchase_price_')
+        self._price_key = key
         if key in ('transaction_history_status', 'billing_status'):
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
         self._fuel_metadata = key == 'fuel_type'
@@ -52,6 +57,8 @@ class BuhrmasterSensor(BuhrmasterEntity,SensorEntity):
         self.accessor = accessor
     @property
     def extra_state_attributes(self):
+        if self._price_metadata:
+            return self.coordinator.data.prices.attributes(self._price_key)
         if self._history_metadata:
             return {'visible_transaction_count': self.coordinator.data.optional.history.visible_count}
         if self._delivery_metadata:

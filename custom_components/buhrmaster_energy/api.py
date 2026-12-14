@@ -7,6 +7,7 @@ import aiohttp
 from bs4 import BeautifulSoup
 from .const import BASE_URL
 from .history import HistoryResult, OptionalPages, PageStatus, parse_history_page
+from .pricing import PurchasePrices
 from .parser import (AccountSummary, DeliverySummary, PortalParseError,
                      parse_account_summary, parse_delivery_summary)
 
@@ -101,6 +102,7 @@ class Snapshot:
     account: AccountSummary
     delivery: DeliverySummary
     optional: OptionalPages = OptionalPages()
+    prices: PurchasePrices = PurchasePrices()
 
 class Client:
     def __init__(self, session, username, password):

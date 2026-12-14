@@ -23,3 +23,4 @@ class TransactionArchive:
         data = {"records": [record.to_dict() for record in merged]}
         if raw != data:
             await self.store.async_save(data)
+        return merged
