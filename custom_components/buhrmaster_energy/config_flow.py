@@ -15,7 +15,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         try:
             return await Client(session, data[CONF_USERNAME], data[CONF_PASSWORD]).snapshot()
         finally:
-            await session.close()
+            # Release this temporary cookie session without closing HA's connector.
+            session.detach()
 
     async def _form(self, step_id, user_input=None):
         errors = {}

@@ -1,3 +1,9 @@
+## v0.2.2
+
+- Fix Home Assistant managed aiohttp session cleanup: detach instead of close on failed setup, successful unload, and credential validation completion (including reauthentication).
+- Preserve isolated portal cookies and Home Assistant's shared connector.
+- Add standalone lifecycle regression tests for successful and failed setup/unload cleanup.
+
 ## v0.2.1
 
 - Add three last-purchase price sensors (USD/gal, HHV USD/kWh, propane vapor USD/ft³), with the vapor sensor disabled by default.

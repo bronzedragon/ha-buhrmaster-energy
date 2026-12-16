@@ -5,6 +5,7 @@ async def async_setup_entry(hass, entry):
     from .api import Client
     from .const import PLATFORMS
     from .coordinator import Coordinator
+    # Separate cookies per account; HA owns the shared connector.
     session = async_create_clientsession(hass, auto_cleanup=False)
     try:
         client = Client(session, entry.data['username'], entry.data['password'])
@@ -13,14 +14,14 @@ async def async_setup_entry(hass, entry):
         entry.runtime_data = coordinator
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except BaseException:
-        await session.close()
+        session.detach()
         raise
     return True
 
 async def async_unload_entry(hass, entry):
     from .const import PLATFORMS
     if await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        await entry.runtime_data.client.session.close()
+        entry.runtime_data.client.session.detach()
         return True
     return False
 
