@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 from .const import BASE_URL
 from .history import HistoryResult, OptionalPages, PageStatus, parse_history_page
 from .pricing import PurchasePrices
+from .identity import stable_selector_key
 from .parser import (AccountSummary, DeliverySummary, PortalParseError,
                      parse_account_summary, parse_delivery_summary)
 
@@ -88,13 +89,19 @@ def is_login_page(html):
                for form in soup.find_all('form'))
 
 
-def account_key(html):
+def account_identity(html):
     soup = BeautifulSoup(html, 'html.parser')
     select = soup.select_one('select[name=xchange_account]')
     opts = select.select('option[value]') if select else []
     if len(opts) != 1 or not opts[0]['value']:
         raise UnsupportedPortal('Only single-account portals are supported')
-    return sha256(opts[0]['value'].encode()).hexdigest()
+    selector = opts[0]['value']
+    return (sha256(selector.encode()).hexdigest(),
+            stable_selector_key(selector, opts[0].get_text(' ', strip=True)))
+
+
+def account_key(html):
+    return account_identity(html)[0]
 
 @dataclass(frozen=True)
 class Snapshot:
@@ -103,6 +110,7 @@ class Snapshot:
     delivery: DeliverySummary
     optional: OptionalPages = OptionalPages()
     prices: PurchasePrices = PurchasePrices()
+    stable_account_key: str | None = None
 
 class Client:
     def __init__(self, session, username, password):
@@ -156,9 +164,12 @@ class Client:
                 summary = await self._page(SUMMARY)
                 delivery = await self._page(DELIVERY)
             def parse():
-                key = account_key(summary)
-                if key != account_key(delivery): raise AccountChanged('Account changed during refresh')
-                return Snapshot(key,parse_account_summary(summary),parse_delivery_summary(delivery))
+                key, stable = account_identity(summary)
+                delivery_key, delivery_stable = account_identity(delivery)
+                if key != delivery_key or stable != delivery_stable:
+                    raise AccountChanged('Account changed during refresh')
+                return Snapshot(key,parse_account_summary(summary),parse_delivery_summary(delivery),
+                                stable_account_key=stable)
             try:
                 return await asyncio.to_thread(parse)
             except PortalParseError as exc:

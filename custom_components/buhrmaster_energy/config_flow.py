@@ -6,6 +6,9 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 from .api import Client, AuthError, UnsupportedPortal, PortalError
 from .const import DOMAIN
+from .identity import STABLE_ACCOUNT_KEY, verified_stable_key, identity_status
+
+ORIGINAL_SELECTOR = 'original_account_selector'
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
@@ -30,15 +33,37 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except (PortalError, aiohttp.ClientError, TimeoutError):
                 errors['base'] = 'cannot_connect'
             else:
-                await self.async_set_unique_id(snapshot.account_key)
+                credentials = {CONF_USERNAME: user_input[CONF_USERNAME], CONF_PASSWORD: user_input[CONF_PASSWORD]}
                 if step_id == 'reauth_confirm':
-                    self._abort_if_unique_id_mismatch(reason='wrong_account')
-                    return self.async_update_reload_and_abort(self._get_reauth_entry(),data_updates=user_input)
-                self._abort_if_unique_id_configured()
-                return self.async_create_entry(title='Buhrmaster Energy',data=user_input)
-        return self.async_show_form(step_id=step_id, data_schema=vol.Schema({
+                    entry = self._get_reauth_entry()
+                    saved_stable = entry.data.get(STABLE_ACCOUNT_KEY)
+                    stable = verified_stable_key(entry.unique_id, saved_stable,
+                                                 snapshot.account_key, snapshot.stable_account_key,
+                                                 user_input.get(ORIGINAL_SELECTOR))
+                    exact = identity_status(entry.unique_id, snapshot.account_key) == 'matched'
+                    if stable is None and (saved_stable is not None or not exact):
+                        errors['base'] = 'identity_proof_required' if saved_stable is None else 'wrong_service_account'
+                    else:
+                        if stable is not None:
+                            credentials[STABLE_ACCOUNT_KEY] = stable
+                        # Keep the existing entry unique ID and registry associations.
+                        return self.async_update_reload_and_abort(entry,data_updates=credentials)
+                else:
+                    await self.async_set_unique_id(snapshot.account_key)
+                    self._abort_if_unique_id_configured()
+                    if snapshot.stable_account_key is not None:
+                        if any(e.data.get(STABLE_ACCOUNT_KEY) == snapshot.stable_account_key
+                               for e in self._async_current_entries()):
+                            return self.async_abort(reason='already_configured')
+                        credentials[STABLE_ACCOUNT_KEY] = snapshot.stable_account_key
+                    return self.async_create_entry(title='Buhrmaster Energy',data=credentials)
+        schema = {
             vol.Required(CONF_USERNAME): TextSelector(),
-            vol.Required(CONF_PASSWORD): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))}),errors=errors)
+            vol.Required(CONF_PASSWORD): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+        }
+        if step_id == 'reauth_confirm':
+            schema[vol.Optional(ORIGINAL_SELECTOR)] = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+        return self.async_show_form(step_id=step_id, data_schema=vol.Schema(schema), errors=errors)
 
     async def async_step_user(self, user_input=None):
         return await self._form('user',user_input)

@@ -1,1 +1,35 @@
-{"config":{"step":{"user":{"title":"Buhrmaster Energy","description":"Enter your Buhrmaster portal credentials. Only one service account is supported in this preview.","data":{"username":"Username","password":"Password"}},"reauth_confirm":{"title":"Reauthenticate Buhrmaster Energy","data":{"username":"Username","password":"Password"}}},"error":{"invalid_auth":"Login failed or an additional login step is required.","cannot_connect":"Unable to retrieve account information.","unsupported_portal":"The portal layout or login form is unsupported."},"abort":{"already_configured":"This account is already configured.","reauth_successful":"Reauthentication successful.","wrong_account":"The credentials belong to a different account."}}}
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Buhrmaster Energy",
+        "description": "Enter your Buhrmaster portal credentials. Only one service account is supported in this preview.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate Buhrmaster Energy",
+        "data": {
+          "username": "Username",
+          "password": "Password",
+          "original_account_selector": "Original account selector (optional, for identity recovery)"
+        },
+        "description": "Enter the original account credentials. If a portal selector has changed, optionally enter the exact original account selector from your previous private capture. It is verified against the saved fingerprint and is never stored. A different service account cannot be substituted."
+      }
+    },
+    "error": {
+      "invalid_auth": "Login failed or an additional login step is required.",
+      "cannot_connect": "Unable to retrieve account information.",
+      "unsupported_portal": "The portal layout or login form is unsupported.",
+      "identity_proof_required": "Unable to verify the original service account. Enter the original selector from your private capture; it must match both the saved fingerprint and live account/location.",
+      "wrong_service_account": "The authenticated service account/location does not match the saved account."
+    },
+    "abort": {
+      "already_configured": "This account is already configured.",
+      "reauth_successful": "Reauthentication successful.",
+      "wrong_account": "The credentials belong to a different account."
+    }
+  }
+}

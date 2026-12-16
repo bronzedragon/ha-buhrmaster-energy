@@ -4,7 +4,7 @@ import aiohttp
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .api import AuthError, PortalError
-from .identity import identity_status
+from .identity import identity_status, verified_stable_key, STABLE_ACCOUNT_KEY
 from .const import DOMAIN, UPDATE_INTERVAL
 from .storage import TransactionArchive
 from .history import OptionalPages, HistoryResult, PageStatus
@@ -16,6 +16,7 @@ class Coordinator(DataUpdateCoordinator):
                          config_entry=entry, update_interval=UPDATE_INTERVAL)
         self.client = client
         self.account_key = entry.unique_id
+        self.entry = entry
         self.archive = TransactionArchive(hass, entry.entry_id)
 
     async def _async_update_data(self):
@@ -25,13 +26,18 @@ class Coordinator(DataUpdateCoordinator):
             raise ConfigEntryAuthFailed('Portal login failed') from None
         except (PortalError, aiohttp.ClientError, TimeoutError):
             raise UpdateFailed('Unable to retrieve Buhrmaster account data') from None
+        saved_stable = self.entry.data.get(STABLE_ACCOUNT_KEY)
+        stable = verified_stable_key(self.account_key, saved_stable, data.account_key, data.stable_account_key)
         identity = identity_status(self.account_key, data.account_key)
-        if identity != 'matched':
+        if stable is None and (saved_stable is not None or identity != 'matched'):
             # Do not overwrite the entry's identity or mix accounts/archives.
-            logging.getLogger(__name__).warning('Buhrmaster account identity check: %s', identity)
+            logging.getLogger(__name__).warning('Buhrmaster account identity check: %s',
+                                               'stable_account_mismatch' if saved_stable is not None else identity)
             raise ConfigEntryAuthFailed('Saved account identity could not be verified; reauthenticate with the original service account')
+        if stable is not None and saved_stable is None:
+            self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, STABLE_ACCOUNT_KEY: stable})
         try:
-            optional = await self.client.optional_pages(self.account_key)
+            optional = await self.client.optional_pages(data.account_key)
         except Exception:
             # Unexpected optional parser failures must not invalidate core data.
             logging.getLogger(__name__).warning('Unable to read optional Buhrmaster pages')

@@ -1,3 +1,10 @@
+## v0.2.4
+
+- Separate stable account/location verification from the mutable portal selector, preserving config entry and entity identifiers.
+- Bind legacy entries automatically only on exact legacy identity matches; otherwise require original-selector proof during reauthentication plus matching live account/location.
+- Keep optional-page checks tied to the current authenticated selector; never store the original-selector proof.
+- Add stable identity migration regression coverage. Unrecognized selector formats remain conservative.
+
 ## v0.2.3
 
 - Classify saved account identity failures without logging account identifiers or credentials.
