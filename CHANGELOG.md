@@ -1,3 +1,9 @@
+## v0.2.3
+
+- Classify saved account identity failures without logging account identifiers or credentials.
+- Request reauthentication instead of repeatedly retrying an account identity mismatch. Reauthentication must still match the original account.
+- Never silently rebind an existing entry or its transaction archive to a different account.
+
 ## v0.2.2
 
 - Fix Home Assistant managed aiohttp session cleanup: detach instead of close on failed setup, successful unload, and credential validation completion (including reauthentication).

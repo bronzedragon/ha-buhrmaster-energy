@@ -4,6 +4,7 @@ import aiohttp
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .api import AuthError, PortalError
+from .identity import identity_status
 from .const import DOMAIN, UPDATE_INTERVAL
 from .storage import TransactionArchive
 from .history import OptionalPages, HistoryResult, PageStatus
@@ -24,8 +25,11 @@ class Coordinator(DataUpdateCoordinator):
             raise ConfigEntryAuthFailed('Portal login failed') from None
         except (PortalError, aiohttp.ClientError, TimeoutError):
             raise UpdateFailed('Unable to retrieve Buhrmaster account data') from None
-        if data.account_key != self.account_key:
-            raise UpdateFailed('Unexpected account identity')
+        identity = identity_status(self.account_key, data.account_key)
+        if identity != 'matched':
+            # Do not overwrite the entry's identity or mix accounts/archives.
+            logging.getLogger(__name__).warning('Buhrmaster account identity check: %s', identity)
+            raise ConfigEntryAuthFailed('Saved account identity could not be verified; reauthenticate with the original service account')
         try:
             optional = await self.client.optional_pages(self.account_key)
         except Exception:
