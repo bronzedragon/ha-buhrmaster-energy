@@ -1,3 +1,10 @@
+## v0.2.5
+
+- Distinguish a temporarily unverifiable live identity from a confirmed different service account/location.
+- Keep polling after missing stable identity evidence without accepting unverified data, modifying account bindings, or touching history.
+- Keep reauthentication for verified mismatches and include privacy-safe reason codes in refresh errors.
+- Report unsupported portal identity evidence separately from a wrong service account during reauthentication.
+
 ## v0.2.4
 
 - Separate stable account/location verification from the mutable portal selector, preserving config entry and entity identifiers.

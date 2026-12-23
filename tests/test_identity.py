@@ -53,3 +53,21 @@ def test_portal_label_corroboration():
     html = f'<select name="xchange_account"><option value="{NEW}">123456-1 - Oil - Example</option></select>'
     assert account_identity(html) == (CURRENT, STABLE)
     assert account_identity(html.replace('123456-1 - Oil', '123456-2 - Oil')) == (CURRENT, None)
+
+
+@pytest.mark.parametrize(("saved", "saved_stable", "observed", "observed_stable", "expected"), [
+    (LEGACY, STABLE, CURRENT, STABLE, "matched"),
+    (LEGACY, STABLE, CURRENT, None, "stable_identity_unverifiable"),
+    (LEGACY, STABLE, LEGACY, None, "stable_identity_unverifiable"),
+    (LEGACY, STABLE, CURRENT, "malformed", "stable_identity_unverifiable"),
+    (LEGACY, STABLE, CURRENT, stable_selector_key(OTHER), "stable_account_mismatch"),
+    (LEGACY, "", CURRENT, STABLE, "saved_stable_identity_invalid"),
+    (LEGACY, None, LEGACY, None, "matched"),
+    (LEGACY, None, LEGACY, STABLE, "matched"),
+    (LEGACY, None, CURRENT, None, "stable_identity_unverifiable"),
+    (LEGACY, None, CURRENT, STABLE, "account_fingerprint_mismatch"),
+    (None, None, CURRENT, STABLE, "saved_identity_missing"),
+])
+def test_refresh_identity_status(saved, saved_stable, observed, observed_stable, expected):
+    from custom_components.buhrmaster_energy.identity import refresh_identity_status
+    assert refresh_identity_status(saved, saved_stable, observed, observed_stable) == expected

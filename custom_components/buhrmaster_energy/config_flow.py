@@ -6,7 +6,7 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 from .api import Client, AuthError, UnsupportedPortal, PortalError
 from .const import DOMAIN
-from .identity import STABLE_ACCOUNT_KEY, verified_stable_key, identity_status
+from .identity import STABLE_ACCOUNT_KEY, verified_stable_key, identity_status, refresh_identity_status
 
 ORIGINAL_SELECTOR = 'original_account_selector'
 
@@ -42,7 +42,12 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                                                  user_input.get(ORIGINAL_SELECTOR))
                     exact = identity_status(entry.unique_id, snapshot.account_key) == 'matched'
                     if stable is None and (saved_stable is not None or not exact):
-                        errors['base'] = 'identity_proof_required' if saved_stable is None else 'wrong_service_account'
+                        status = refresh_identity_status(entry.unique_id, saved_stable,
+                                                         snapshot.account_key, snapshot.stable_account_key)
+                        if status == 'stable_identity_unverifiable':
+                            errors['base'] = 'unsupported_portal'
+                        else:
+                            errors['base'] = 'identity_proof_required' if saved_stable is None else 'wrong_service_account'
                     else:
                         if stable is not None:
                             credentials[STABLE_ACCOUNT_KEY] = stable

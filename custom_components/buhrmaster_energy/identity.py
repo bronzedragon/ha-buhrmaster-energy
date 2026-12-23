@@ -52,3 +52,24 @@ def verified_stable_key(saved, saved_stable, observed, observed_stable, original
             if stable_selector_key(proof) == observed_stable:
                 return observed_stable
     return None
+
+
+def refresh_identity_status(saved, saved_stable, observed, observed_stable):
+    """Distinguish unavailable live identity evidence from a confirmed mismatch.
+
+    Missing corroboration is retryable, not evidence of a different account.
+    No unverified snapshot is accepted for a previously stable-bound entry.
+    """
+    legacy = identity_status(saved, observed)
+    live_verified = identity_status(observed_stable, observed_stable) == "matched"
+    if saved_stable is not None:
+        if identity_status(saved_stable, saved_stable) != "matched":
+            return "saved_stable_identity_invalid"
+        if not live_verified:
+            return "stable_identity_unverifiable"
+        if saved_stable != observed_stable:
+            return "stable_account_mismatch"
+        return "matched"
+    if legacy == "account_fingerprint_mismatch" and not live_verified:
+        return "stable_identity_unverifiable"
+    return legacy
