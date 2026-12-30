@@ -20,14 +20,33 @@ def coordinator_module(monkeypatch):
     class UpdateFailed(Exception):
         pass
 
+    class DataUpdateCoordinator:
+        def __init__(self, hass, logger, **kwargs):
+            self.hass = hass
+
+    saved = {}
+    class Store:
+        def __init__(self, hass, version, key, private=False):
+            assert private
+            self.key = key
+
+        async def async_load(self):
+            return saved.get(self.key)
+
+        async def async_save(self, data):
+            saved[self.key] = data
+
+        async def async_remove(self):
+            saved.pop(self.key, None)
+
     for name, attrs in [
         ("homeassistant", {}),
         ("homeassistant.helpers", {}),
         ("homeassistant.exceptions", {"ConfigEntryAuthFailed": AuthFailed}),
         ("homeassistant.helpers.update_coordinator", {
-            "DataUpdateCoordinator": object, "UpdateFailed": UpdateFailed,
+            "DataUpdateCoordinator": DataUpdateCoordinator, "UpdateFailed": UpdateFailed,
         }),
-        (PACKAGE + ".storage", {"TransactionArchive": Mock(), "DeliveryPriceTracker": Mock()}),
+        ("homeassistant.helpers.storage", {"Store": Store}),
     ]:
         module = ModuleType(name)
         module.__dict__.update(attrs)
@@ -35,6 +54,13 @@ def coordinator_module(monkeypatch):
 
     from pathlib import Path
     source = Path(__file__).resolve().parents[1] / "custom_components/buhrmaster_energy/coordinator.py"
+    # Import the real storage module, substituting only the external HA API.
+    storage_spec = importlib.util.spec_from_file_location(PACKAGE + ".storage", source.with_name("storage.py"))
+    storage = importlib.util.module_from_spec(storage_spec)
+    monkeypatch.setitem(sys.modules, PACKAGE + ".storage", storage)
+    storage_spec.loader.exec_module(storage)
+    import custom_components.buhrmaster_energy as package
+    monkeypatch.setattr(package, "storage", storage, raising=False)
     spec = importlib.util.spec_from_file_location(PACKAGE + "._coordinator_regression", source)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

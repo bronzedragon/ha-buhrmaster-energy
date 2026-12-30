@@ -1,3 +1,9 @@
+## v0.3.1
+
+- Restore the missing delivery-price tracker and private inference store, fixing the v0.3.0 setup ImportError and entry-removal path.
+- Exercise the real coordinator and storage modules in regression tests, mocking only Home Assistant storage and framework APIs; verify persisted observations across coordinator reconstruction and both stores' removal.
+- Preserve v0.3.0 entity IDs, verified history and pricing behavior.
+
 ## v0.3.0
 
 - Recognize the verified Transaction History empty-state card and its explicit past-year scope; reject unverified populated or changed layouts.

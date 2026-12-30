@@ -1,4 +1,4 @@
-# Buhrmaster Energy (v0.3.0 preview)
+# Buhrmaster Energy (v0.3.1 preview)
 
 Unofficial read-only Home Assistant integration for Buhrmaster Energy Group. Not affiliated with the provider. The account and delivery parsers were checked against captured portal responses. The core integration has been exercised on a live Home Assistant instance; new optional-page parsing still requires runtime acceptance.
 
