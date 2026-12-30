@@ -6,7 +6,7 @@ import asyncio
 import aiohttp
 from bs4 import BeautifulSoup
 from .const import BASE_URL
-from .history import HistoryResult, OptionalPages, PageStatus, parse_history_page
+from .history import HistoryResult, OptionalPages, PageStatus, parse_history_page, parse_billing_page
 from .pricing import PurchasePrices
 from .identity import stable_selector_key
 from .parser import (AccountSummary, DeliverySummary, PortalParseError,
@@ -200,8 +200,9 @@ class Client:
                        if html is not None else HistoryResult(status))
             if status in (PageStatus.AUTH_REQUIRED, PageStatus.ACCOUNT_MISMATCH):
                 return OptionalPages(history, PageStatus.NOT_CHECKED)
-            billing_status, _ = await read(BILLING)
-            # A successful GET and matching account are not proof of billing fields.
-            if billing_status == PageStatus.AVAILABLE:
+            billing_status, billing_html = await read(BILLING)
+            billing = (await asyncio.to_thread(parse_billing_page, billing_html)
+                       if billing_html is not None else None)
+            if billing_status == PageStatus.AVAILABLE and billing is None:
                 billing_status = PageStatus.UNVERIFIED
-            return OptionalPages(history, billing_status)
+            return OptionalPages(history, billing_status, billing)

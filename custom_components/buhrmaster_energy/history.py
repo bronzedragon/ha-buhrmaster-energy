@@ -4,11 +4,13 @@ No populated provider transaction layout has been verified. Do not infer
 records, invoice amounts, or unit prices from unrelated account fields.
 """
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
+import re
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString
+from .identity import stable_selector_key
 
 
 class PageStatus(StrEnum):
@@ -108,6 +110,7 @@ class Transaction:
 class HistoryResult:
     status: PageStatus = PageStatus.NOT_CHECKED
     records: tuple[Transaction, ...] = ()
+    reported_period: str | None = None
 
     @property
     def visible_count(self):
@@ -117,39 +120,119 @@ class HistoryResult:
 
 
 @dataclass(frozen=True)
+class BillingSummary:
+    """Explicit billing-page values, independent of core account balance."""
+
+    current_balance: Decimal
+    total_ar_due: Decimal
+    last_payment_date: date
+    last_payment_amount: Decimal
+
+    @property
+    def amount_due(self):
+        return max(self.total_ar_due, Decimal("0.00"))
+
+
+@dataclass(frozen=True)
 class OptionalPages:
     history: HistoryResult = HistoryResult()
     billing: PageStatus = PageStatus.NOT_CHECKED
-
-
-# Provisional exact messages for empty pages, not confirmed provider fixtures.
-_EMPTY_MESSAGES = {
-    "no transactions found", "no transaction history",
-    "no transactions available", "no transactions to display",
-    "there are no transactions", "no records found",
-}
+    billing_summary: BillingSummary | None = None
 
 
 def _text(node):
-    return " ".join(node.get_text(" ", strip=True).casefold().split()).rstrip(".")
+    return " ".join(node.get_text(" ", strip=True).split())
+
+
+def _field(body, label):
+    """Require one matching label and a single direct value cell."""
+    matches = [node for node in body.select(".row > .fw-bold") if _text(node) == label]
+    if len(matches) != 1:
+        return None
+    row = matches[0].parent
+    cells = row.find_all("div", recursive=False)
+    if len(cells) != 2 or cells[0] is not matches[0]:
+        return None
+    return _text(cells[1])
+
+
+def _account_content(html, heading):
+    """Validate the captured main card and corroborate its account number."""
+    soup = BeautifulSoup(html, "html.parser")
+    pages = soup.select(".page-content")
+    if len(pages) != 1:
+        return None
+    page = pages[0]
+    headings = page.find_all("h1")
+    if len(headings) != 1 or _text(headings[0]) != heading:
+        return None
+    bodies = page.select(".col-md-9 .content-area .card > .card-body")
+    selects = soup.select("select[name=xchange_account]")
+    if len(bodies) != 1 or len(selects) != 1:
+        return None
+    options = selects[0].select("option[value]")
+    if len(options) != 1:
+        return None
+    selector = options[0]["value"]
+    if stable_selector_key(selector, _text(options[0])) is None:
+        return None
+    # The captured selector shape is provider-account-location-product.
+    # Do not persist or expose the raw selector or account number.
+    if _field(bodies[0], "Account #:") != selector.split("-", 3)[1]:
+        return None
+    return bodies[0]
 
 
 def parse_history_page(html: str) -> HistoryResult:
-    """Recognize explicit empty results; reject unverified populated layouts."""
-    soup = BeautifulSoup(html, "html.parser")
-    page = soup.select_one(".page-content")
-    heading = page.find("h1") if page else None
-    if heading is None or _text(heading) != "transaction history":
+    """Recognize only the observed explicit past-year empty layout."""
+    body = _account_content(html, "Transaction History")
+    if body is None:
         return HistoryResult(PageStatus.UNVERIFIED)
-    # A real data row overrides an empty marker anywhere else on the page.
-    for row in page.select("tr"):
-        cells = row.find_all("td", recursive=False)
-        if cells and _text(row) not in _EMPTY_MESSAGES:
-            return HistoryResult(PageStatus.UNVERIFIED)
-    for node in page.select("p, div, td, span, li"):
-        if _text(node) in _EMPTY_MESSAGES:
-            return HistoryResult(PageStatus.EMPTY)
-    return HistoryResult(PageStatus.UNVERIFIED)
+    children = body.find_all(recursive=False)
+    # The verified card contains only the account row and the empty marker.
+    # New or populated layouts must not be interpreted as zero transactions.
+    if len(children) != 2 or any(node.strip() for node in body.find_all(string=True, recursive=False)
+                                 if type(node) is NavigableString):
+        return HistoryResult(PageStatus.UNVERIFIED)
+    account_row, notice = children
+    if (account_row.name != "div"
+            or "row" not in account_row.get("class", [])
+            or len(account_row.find_all(recursive=False)) != 2
+            or notice.name != "div"
+            or not {"mt-2", "text-muted"}.issubset(notice.get("class", []))
+            or _text(notice) != "No transactions were found within the past year."
+            or notice.find("i", recursive=False) is None):
+        return HistoryResult(PageStatus.UNVERIFIED)
+    return HistoryResult(PageStatus.EMPTY, reported_period="past_year")
+
+
+def _billing_money(value, *, allow_credit=False):
+    if value is None:
+        raise ValueError("Missing billing amount")
+    credit = value.startswith("Credit of ")
+    if credit:
+        if not allow_credit:
+            raise ValueError("Unexpected credit")
+        value = value.removeprefix("Credit of ")
+    if not re.fullmatch(r"\$(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)\.[0-9]{2}", value):
+        raise ValueError("Unrecognized billing amount")
+    amount = Decimal(value[1:].replace(",", ""))
+    return -amount if credit else amount
+
+
+def parse_billing_page(html: str) -> BillingSummary | None:
+    """Parse verified billing labels; never follow or submit payment forms."""
+    body = _account_content(html, "Billing / Payment Information")
+    if body is None:
+        return None
+    try:
+        current = _billing_money(_field(body, "Current Balance:"), allow_credit=True)
+        due = _billing_money(_field(body, "Total A/R Due:"), allow_credit=True)
+        payment = _billing_money(_field(body, "Last Payment Amount:"))
+        paid = datetime.strptime(_field(body, "Last Payment Date:") or "", "%m/%d/%Y").date()
+    except (ValueError, TypeError):
+        return None
+    return BillingSummary(current, due, paid, payment)
 
 
 def merge_records(existing, incoming):

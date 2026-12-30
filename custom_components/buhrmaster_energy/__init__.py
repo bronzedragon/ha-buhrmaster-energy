@@ -26,5 +26,6 @@ async def async_unload_entry(hass, entry):
     return False
 
 async def async_remove_entry(hass, entry):
-    from .storage import history_store
+    from .storage import history_store, inference_store
     await history_store(hass, entry.entry_id).async_remove()
+    await inference_store(hass, entry.entry_id).async_remove()

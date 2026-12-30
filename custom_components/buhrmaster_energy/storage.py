@@ -1,8 +1,9 @@
-"""Per-config-entry archive for verified normalized transaction records only."""
+"""Per-entry verified archive and separate local balance-inference state."""
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
 from .history import PageStatus, Transaction, merge_records
+from .inference import Tracker, Observation, observe
 
 
 def history_store(hass, entry_id):

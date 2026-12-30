@@ -1,3 +1,14 @@
+## v0.3.0
+
+- Recognize the verified Transaction History empty-state card and its explicit past-year scope; reject unverified populated or changed layouts.
+- Verify the account number within the optional-page card against the corroborated authenticated selector before accepting the response.
+- Parse the verified Billing / Payment Information fields, including signed credit values and explicitly reported Total A/R Due.
+- Add Amount Due (nonnegative; derived from the billing page, not from the account summary or payment forms) and billing metadata, without changing existing entity IDs.
+- Infer the latest gross purchase cost from a positive signed balance change and a newly dated delivery with positive volume, matching fuel, and unchanged known payment information. Persist the comparison baseline and latest estimate separately from verified records.
+- Allow up to 48 hours between observations and up to 48 hours for delayed balance posting after a new delivery is observed; invalidate ambiguous changes, missing baselines and overlapping deliveries.
+- Use the existing last-purchase price entities for explicitly labeled inferred gross costs when verified current pricing is unavailable. No tax rate or fuel-only subtotal is assumed; a verified transaction price takes precedence.
+- No historical backfill on first install, payment actions, fabricated ledger transactions, or historical consumption statistics.
+
 ## v0.2.5
 
 - Distinguish a temporarily unverifiable live identity from a confirmed different service account/location.

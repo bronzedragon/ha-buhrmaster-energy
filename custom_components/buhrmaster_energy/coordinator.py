@@ -6,9 +6,9 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import AuthError, PortalError
 from .identity import refresh_identity_status, verified_stable_key, STABLE_ACCOUNT_KEY
 from .const import DOMAIN, UPDATE_INTERVAL
-from .storage import TransactionArchive
+from .storage import TransactionArchive, DeliveryPriceTracker
 from .history import OptionalPages, HistoryResult, PageStatus
-from .pricing import PurchasePrices, latest_purchase_prices
+from .pricing import PurchasePrices, latest_purchase_prices, inferred_purchase_prices
 
 class Coordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry, client):
@@ -18,6 +18,7 @@ class Coordinator(DataUpdateCoordinator):
         self.account_key = entry.unique_id
         self.entry = entry
         self.archive = TransactionArchive(hass, entry.entry_id)
+        self.price_tracker = DeliveryPriceTracker(hass, entry.entry_id)
 
     async def _async_update_data(self):
         try:
@@ -51,4 +52,34 @@ class Coordinator(DataUpdateCoordinator):
         except Exception:  # Archive/pricing failures must not interrupt core telemetry.
             prices = PurchasePrices(status='archive_unavailable')
             logging.getLogger(__name__).warning('Unable to update local transaction archive or purchase prices')
+        # Account summary is authoritative; if an available billing summary
+        # disagrees, do not use that refresh as an inference baseline.
+        inference_status = "not_checked"
+        estimate = None
+        try:
+            billing = optional.billing_summary
+            if PageStatus.ACCOUNT_MISMATCH in (optional.history.status, optional.billing):
+                inference_status = "optional_account_mismatch"
+            elif billing is not None and (billing.current_balance != data.account.balance
+                    or billing.last_payment_date != data.account.last_payment_date
+                    or billing.last_payment_amount != data.account.last_payment_amount):
+                inference_status = "billing_inconsistent"
+            else:
+                tracker = await self.price_tracker.async_update(data)
+                inference_status, estimate = tracker.status, tracker.estimate
+        except Exception:
+            inference_status = "inference_unavailable"
+            logging.getLogger(__name__).warning("Unable to update local delivery price inference")
+        # A real verified latest-purchase record takes precedence. Never show
+        # an archived price older than the currently reported last delivery.
+        if (prices.status == "verified" and data.delivery.last_delivery_date is not None
+                and prices.posted_on < data.delivery.last_delivery_date):
+            prices = PurchasePrices(status="new_delivery_unpriced")
+        # Do not override ambiguous transaction evidence with a balance estimate.
+        if estimate is not None and prices.status in (
+                "no_verified_purchase", "history_unverified", "missing_verified_price",
+                "archive_unavailable", "new_delivery_unpriced"):
+            prices = inferred_purchase_prices(estimate, inference_status)
+        else:
+            prices = replace(prices, inference_status=inference_status)
         return replace(data, optional=optional, prices=prices)

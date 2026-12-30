@@ -27,7 +27,7 @@ def coordinator_module(monkeypatch):
         ("homeassistant.helpers.update_coordinator", {
             "DataUpdateCoordinator": object, "UpdateFailed": UpdateFailed,
         }),
-        (PACKAGE + ".storage", {"TransactionArchive": Mock()}),
+        (PACKAGE + ".storage", {"TransactionArchive": Mock(), "DeliveryPriceTracker": Mock()}),
     ]:
         module = ModuleType(name)
         module.__dict__.update(attrs)
@@ -55,11 +55,13 @@ def test_unverified_refresh_keeps_saved_account_and_archive(coordinator_module, 
         optional_pages=AsyncMock(),
     )
     coordinator.archive = SimpleNamespace(async_update=AsyncMock())
+    coordinator.price_tracker = SimpleNamespace(async_update=AsyncMock())
     coordinator.hass = SimpleNamespace(config_entries=SimpleNamespace(async_update_entry=Mock()))
     with pytest.raises(getattr(m, error_name), match=reason):
         asyncio.run(coordinator._async_update_data())
     coordinator.client.optional_pages.assert_not_awaited()
     coordinator.archive.async_update.assert_not_awaited()
+    coordinator.price_tracker.async_update.assert_not_awaited()
     coordinator.hass.config_entries.async_update_entry.assert_not_called()
     assert coordinator.entry.data[STABLE_ACCOUNT_KEY] == "a" * 64
 
@@ -70,7 +72,7 @@ def test_poll_recovers_when_live_identity_returns(coordinator_module):
     coordinator = m.Coordinator.__new__(m.Coordinator)
     coordinator.account_key = "c" * 64
     coordinator.entry = SimpleNamespace(data={STABLE_ACCOUNT_KEY: "a" * 64})
-    verified = Snapshot("d" * 64, None, SimpleNamespace(fuel_type="Propane"),
+    verified = Snapshot("d" * 64, None, SimpleNamespace(fuel_type="Propane", last_delivery_date=None),
                         stable_account_key="a" * 64)
     coordinator.client = SimpleNamespace(
         snapshot=AsyncMock(side_effect=[
@@ -79,6 +81,7 @@ def test_poll_recovers_when_live_identity_returns(coordinator_module):
         optional_pages=AsyncMock(return_value=m.OptionalPages()),
     )
     coordinator.archive = SimpleNamespace(async_update=AsyncMock(return_value=None))
+    coordinator.price_tracker = SimpleNamespace(async_update=AsyncMock(return_value=SimpleNamespace(status="baseline_captured", estimate=None)))
     coordinator.hass = SimpleNamespace(config_entries=SimpleNamespace(async_update_entry=Mock()))
     async def refresh_twice():
         with pytest.raises(m.UpdateFailed, match="stable_identity_unverifiable"):
@@ -90,4 +93,5 @@ def test_poll_recovers_when_live_identity_returns(coordinator_module):
     asyncio.run(refresh_twice())
     coordinator.client.optional_pages.assert_awaited_once_with(verified.account_key)
     coordinator.archive.async_update.assert_awaited_once()
+    coordinator.price_tracker.async_update.assert_awaited_once()
     coordinator.hass.config_entries.async_update_entry.assert_not_called()

@@ -18,6 +18,7 @@ SPECS = [
  ('account_balance_date','Account Balance Date',D,None,None,lambda s:s.account.balance_date,None,True),
  ('credit_balance','Credit Balance',M,'USD',None,lambda s:balance_fields(s.account.balance)['credit_balance'],None,True),
  ('outstanding_balance','Outstanding Balance',M,'USD',None,lambda s:balance_fields(s.account.balance)['outstanding_balance'],None,True),
+ ('amount_due','Amount Due',M,'USD',None,lambda s:s.optional.billing_summary.amount_due if s.optional.billing_summary is not None else None,None,True),
  ('account_status','Account Status',E,None,None,lambda s:balance_fields(s.account.balance)['account_status'],['credit','outstanding','settled'],True),
  ('last_payment_amount','Last Payment Amount',M,'USD',None,lambda s:s.account.last_payment_amount,None,True),
  ('last_payment_date','Last Payment Date',D,None,None,lambda s:s.account.last_payment_date,None,True),
@@ -42,6 +43,7 @@ class BuhrmasterSensor(BuhrmasterEntity,SensorEntity):
         key,name,device,unit,state,accessor,options,enabled = spec
         super().__init__(coordinator,key)
         self._history_metadata = key == 'transaction_history_status'
+        self._billing_metadata = key in ('billing_status', 'amount_due')
         self._price_metadata = key.startswith('last_purchase_price_')
         self._price_key = key
         if key in ('transaction_history_status', 'billing_status'):
@@ -60,7 +62,18 @@ class BuhrmasterSensor(BuhrmasterEntity,SensorEntity):
         if self._price_metadata:
             return self.coordinator.data.prices.attributes(self._price_key)
         if self._history_metadata:
-            return {'visible_transaction_count': self.coordinator.data.optional.history.visible_count}
+            history = self.coordinator.data.optional.history
+            return {'visible_transaction_count': history.visible_count,
+                    'reported_period': history.reported_period}
+        if self._billing_metadata:
+            summary = self.coordinator.data.optional.billing_summary
+            if summary is None:
+                return None
+            return {'reported_current_balance': float(summary.current_balance),
+                    'reported_total_ar_due': float(summary.total_ar_due),
+                    'reported_last_payment_date': summary.last_payment_date.isoformat(),
+                    'reported_last_payment_amount': float(summary.last_payment_amount),
+                    'source': 'billing_payments'}
         if self._delivery_metadata:
             delivery = self.coordinator.data.delivery
             return delivery_conversion_attributes(delivery.last_delivery_volume_gal, delivery.fuel_type)

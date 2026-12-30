@@ -1,0 +1,183 @@
+"""Conservative local inference from consecutive authenticated account snapshots.
+
+A balance delta is an estimated gross cost, never proof of a fuel-only subtotal.
+No individual ledger entries are created from this heuristic.
+"""
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from .fuels import classify_fuel
+
+MAX_GAP = timedelta(hours=48)
+POSTING_WINDOW = timedelta(hours=48)
+
+
+def _decimal(value):
+    if value is None:
+        return None
+    result = Decimal(value)
+    if not result.is_finite():
+        raise ValueError("Invalid observation amount")
+    return result
+
+
+def _day(value):
+    return date.fromisoformat(value) if value is not None else None
+
+
+@dataclass(frozen=True)
+class Observation:
+    observed_at: datetime
+    balance_date: date
+    balance: Decimal
+    payment_date: date | None
+    payment_amount: Decimal | None
+    delivery_date: date | None
+    volume_gal: Decimal | None
+    fuel: str
+
+    @classmethod
+    def from_snapshot(cls, snapshot, observed_at=None):
+        a, d = snapshot.account, snapshot.delivery
+        return cls(observed_at or datetime.now(timezone.utc), a.balance_date, a.balance,
+                   a.last_payment_date, a.last_payment_amount, d.last_delivery_date,
+                   d.last_delivery_volume_gal, classify_fuel(d.fuel_type).identifier)
+
+    @property
+    def delivery_key(self):
+        return self.delivery_date, self.volume_gal, self.fuel
+
+    @property
+    def payment_key(self):
+        return self.payment_date, self.payment_amount
+
+    def to_dict(self):
+        return dict(observed_at=self.observed_at.isoformat(),
+                    balance_date=self.balance_date.isoformat(), balance=str(self.balance),
+                    payment_date=self.payment_date.isoformat() if self.payment_date else None,
+                    payment_amount=str(self.payment_amount) if self.payment_amount is not None else None,
+                    delivery_date=self.delivery_date.isoformat() if self.delivery_date else None,
+                    volume_gal=str(self.volume_gal) if self.volume_gal is not None else None,
+                    fuel=self.fuel)
+
+    @classmethod
+    def from_dict(cls, data):
+        stamp = datetime.fromisoformat(data["observed_at"])
+        if stamp.tzinfo is None:
+            raise ValueError("Missing observation time zone")
+        balance = _decimal(data["balance"])
+        if balance is None:
+            raise ValueError("Missing balance")
+        return cls(stamp, date.fromisoformat(data["balance_date"]), balance,
+                   _day(data["payment_date"]), _decimal(data["payment_amount"]),
+                   _day(data["delivery_date"]), _decimal(data["volume_gal"]), data["fuel"])
+
+
+@dataclass(frozen=True)
+class Estimate:
+    delivery_date: date
+    volume_gal: Decimal
+    fuel: str
+    charge: Decimal
+    balance_date: date
+    before_observed_at: datetime
+    after_observed_at: datetime
+
+    @property
+    def delivery_key(self):
+        return self.delivery_date, self.volume_gal, self.fuel
+
+    def to_dict(self):
+        return dict(delivery_date=self.delivery_date.isoformat(), volume_gal=str(self.volume_gal),
+                    fuel=self.fuel, charge=str(self.charge), balance_date=self.balance_date.isoformat(),
+                    before_observed_at=self.before_observed_at.isoformat(),
+                    after_observed_at=self.after_observed_at.isoformat())
+
+    @classmethod
+    def from_dict(cls, data):
+        volume, charge = _decimal(data["volume_gal"]), _decimal(data["charge"])
+        if volume is None or charge is None or volume <= 0 or charge <= 0:
+            raise ValueError("Invalid inferred purchase")
+        before = datetime.fromisoformat(data["before_observed_at"])
+        after = datetime.fromisoformat(data["after_observed_at"])
+        if before.tzinfo is None or after.tzinfo is None or after < before:
+            raise ValueError("Invalid comparison timestamps")
+        return cls(date.fromisoformat(data["delivery_date"]), volume, data["fuel"], charge,
+                   date.fromisoformat(data["balance_date"]), before, after)
+
+
+@dataclass(frozen=True)
+class Tracker:
+    last: Observation | None = None
+    pending_base: Observation | None = None
+    pending_since: datetime | None = None
+    estimate: Estimate | None = None
+    status: str = "baseline_required"
+
+    def to_dict(self):
+        return dict(last=self.last.to_dict() if self.last else None,
+                    pending_base=self.pending_base.to_dict() if self.pending_base else None,
+                    pending_since=self.pending_since.isoformat() if self.pending_since else None,
+                    estimate=self.estimate.to_dict() if self.estimate else None,
+                    status=self.status)
+
+    @classmethod
+    def from_dict(cls, data):
+        stamp = datetime.fromisoformat(data["pending_since"]) if data.get("pending_since") else None
+        if stamp is not None and stamp.tzinfo is None:
+            raise ValueError("Invalid pending time zone")
+        return cls(Observation.from_dict(data["last"]) if data.get("last") else None,
+                   Observation.from_dict(data["pending_base"]) if data.get("pending_base") else None,
+                   stamp, Estimate.from_dict(data["estimate"]) if data.get("estimate") else None,
+                   data.get("status", "baseline_required"))
+
+
+def _candidate(base, current, since):
+    """Evaluate a candidate once identity and a new delivery are established."""
+    if (base.payment_date is None or base.payment_amount is None
+            or current.payment_key != base.payment_key):
+        return Tracker(last=current, status="payment_changed_or_unknown")
+    if current.balance_date < base.balance_date:
+        return Tracker(last=current, status="balance_date_regressed")
+    change = current.balance - base.balance
+    if change < 0:
+        return Tracker(last=current, status="balance_decreased")
+    if change == 0:
+        if current.observed_at - since >= POSTING_WINDOW:
+            return Tracker(last=current, status="posting_window_expired")
+        return Tracker(current, base, since, status="awaiting_balance_change")
+    if current.balance_date < current.delivery_date:
+        return Tracker(last=current, status="balance_predates_delivery")
+    if current.observed_at - since > POSTING_WINDOW:
+        return Tracker(last=current, status="posting_window_expired")
+    estimate = Estimate(current.delivery_date, current.volume_gal, current.fuel, change,
+                        current.balance_date, base.observed_at, current.observed_at)
+    return Tracker(last=current, estimate=estimate, status="inferred_balance_change")
+
+
+def observe(state: Tracker, current: Observation) -> Tracker:
+    """Save a rolling baseline; infer only for a newly dated, positive-volume delivery."""
+    last = state.last
+    if last is None:
+        return Tracker(last=current, status="baseline_captured")
+    same = last.delivery_key == current.delivery_key
+    existing = state.estimate if same and state.estimate and state.estimate.delivery_key == current.delivery_key else None
+    gap = current.observed_at - last.observed_at
+    if gap < timedelta(0) or gap > MAX_GAP:
+        return Tracker(last=current, estimate=existing,
+                       status="inferred_balance_change" if existing else "observation_gap")
+    if same:
+        if state.pending_base is not None and state.pending_since is not None:
+            return _candidate(state.pending_base, current, state.pending_since)
+        # Ordinary balance/payment changes are not a new fuel purchase. Keep an
+        # existing estimate for this exact delivery, not an estimate for a prior delivery.
+        return Tracker(last=current, estimate=existing,
+                       status="inferred_balance_change" if existing else state.status)
+    if state.pending_base is not None:
+        return Tracker(last=current, status="overlapping_deliveries")
+    if (last.delivery_date is None or current.delivery_date is None
+            or current.delivery_date <= last.delivery_date or current.fuel != last.fuel
+            or current.volume_gal is None or current.volume_gal <= 0
+            or classify_fuel(current.fuel).category not in ("liquid_fuel", "liquefied_gas")):
+        return Tracker(last=current, status="delivery_change_unverified")
+    return _candidate(last, current, current.observed_at)

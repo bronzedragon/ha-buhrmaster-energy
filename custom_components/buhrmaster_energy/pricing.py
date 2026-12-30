@@ -1,4 +1,4 @@
-"""Verified historical fuel purchase rates, not current or consumption costs."""
+"""Verified fuel rates and separately labeled inferred gross purchase costs."""
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -17,6 +17,11 @@ class PurchasePrices:
     per_kwh: Decimal | None = None
     per_ft3: Decimal | None = None
     biodiesel_percent: Decimal | None = None
+    price_basis: str = "fuel_only_excluding_tax_and_nonfuel_fees"
+    inference_status: str = "not_checked"
+    delivery_on: date | None = None
+    inferred_charge: Decimal | None = None
+    inferred_volume_gal: Decimal | None = None
 
     def attributes(self, key):
         basis = {
@@ -30,14 +35,19 @@ class PurchasePrices:
             "last_purchase_price_per_ft3": self.per_ft3,
         }[key]
         status = self.status
-        if status == "verified" and rate is None:
+        if status in ("verified", "inferred_balance_change") and rate is None:
             status = "conversion_unavailable"
         return {
             "pricing_status": status,
             "posted_on": self.posted_on.isoformat() if self.posted_on else None,
             "fuel_identifier": self.fuel_identifier,
             "currency": "USD",
-            "price_basis": "fuel_only_excluding_tax_and_nonfuel_fees",
+            "price_basis": self.price_basis,
+            "inference_status": self.inference_status,
+            "delivery_on": self.delivery_on.isoformat() if self.delivery_on else None,
+            "inferred_charge": float(self.inferred_charge) if self.inferred_charge is not None else None,
+            "inferred_volume_gal": float(self.inferred_volume_gal) if self.inferred_volume_gal is not None else None,
+            "price_inferred": self.inferred_charge is not None,
             "quantity_basis": basis,
             "conversion_estimated": basis != "liquid_gallon",
             "biodiesel_percent": (
@@ -79,4 +89,19 @@ def latest_purchase_prices(history_status, records, current_fuel):
         per_kwh=price_per_kwh(per_gal, fuel, biodiesel_percent=blend),
         per_ft3=price_per_vapor_ft3(per_gal, fuel),
         biodiesel_percent=blend,
+    )
+
+
+
+def inferred_purchase_prices(estimate, inference_status):
+    """Convert an inferred gross charge, not a verified fuel-only price."""
+    per_gal = estimate.charge / estimate.volume_gal
+    return PurchasePrices(
+        status="inferred_balance_change", posted_on=estimate.balance_date,
+        fuel_identifier=estimate.fuel, per_gal=per_gal,
+        per_kwh=price_per_kwh(per_gal, estimate.fuel),
+        per_ft3=price_per_vapor_ft3(per_gal, estimate.fuel),
+        price_basis="inferred_gross_account_balance_change",
+        inference_status=inference_status, delivery_on=estimate.delivery_date,
+        inferred_charge=estimate.charge, inferred_volume_gal=estimate.volume_gal,
     )
