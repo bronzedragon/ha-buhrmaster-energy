@@ -13,6 +13,11 @@ D = SensorDeviceClass.DATE
 V = SensorDeviceClass.VOLUME
 S = SensorDeviceClass.VOLUME_STORAGE
 E = SensorDeviceClass.ENUM
+PRICE_DISPLAY_PRECISION = {
+    'last_purchase_price_per_gal': 3,
+    'last_purchase_price_per_kwh': 5,
+    'last_purchase_price_per_ft3': 5,
+}
 SPECS = [
  ('account_balance','Account Balance',M,'USD',None,lambda s:s.account.balance,None,True),
  ('account_balance_date','Account Balance Date',D,None,None,lambda s:s.account.balance_date,None,True),
@@ -56,6 +61,8 @@ class BuhrmasterSensor(BuhrmasterEntity,SensorEntity):
         self._attr_state_class = state
         self._attr_options = options
         self._attr_entity_registry_enabled_default = enabled
+        if key in PRICE_DISPLAY_PRECISION:
+            self._attr_suggested_display_precision = PRICE_DISPLAY_PRECISION[key]
         self.accessor = accessor
     @property
     def extra_state_attributes(self):

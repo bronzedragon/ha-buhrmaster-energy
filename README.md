@@ -37,7 +37,7 @@ The versioned per-config-entry local archive supports stable provider transactio
 
 ## Last-purchase pricing and balance-change inference
 
-Three existing sensors expose USD/gal, USD/kWh (HHV) and USD/ft³ (propane vapor only; disabled by default). A verified transaction price remains a fuel-only subtotal divided by matching positive gallons (net of fuel discounts, excluding taxes and non-fuel fees, in USD). Unknown fuel or ambiguous transaction matches are not used. The captured portal does not expose invoice line items or actual fuel prices.
+Three existing sensors expose USD/gal, USD/kWh (HHV) and USD/ft³ (propane vapor only; disabled by default). A verified transaction price remains a fuel-only subtotal divided by matching positive gallons (net of fuel discounts, excluding taxes and non-fuel fees, in USD). Unknown fuel or ambiguous transaction matches are not used. The captured portal does not expose invoice line items or actual fuel prices. Price sensors suggest display precision of 3 decimal places for USD/gal and 5 for USD/kWh and USD/ft³. This affects frontend display only; native values and calculations retain full precision. Existing user-selected entity display precision may override these defaults.
 
 When verified current pricing is unavailable, the integration can estimate **gross purchase cost** from consecutive authenticated core snapshots:
 
