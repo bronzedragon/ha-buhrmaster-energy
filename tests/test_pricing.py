@@ -6,7 +6,10 @@ from dataclasses import replace
 import pytest
 
 from custom_components.buhrmaster_energy.history import PageStatus, Transaction, TransactionKind
-from custom_components.buhrmaster_energy.pricing import latest_purchase_prices
+from custom_components.buhrmaster_energy.pricing import (
+    latest_purchase_prices, inferred_purchase_prices, parse_local_tax_rate,
+)
+from custom_components.buhrmaster_energy.inference import Estimate
 
 
 def delivery(**kwargs):
@@ -107,3 +110,53 @@ def test_invalid_record(changes):
 
 def test_explicit_zero_is_not_missing():
     assert prices(delivery(fuel_subtotal=D(0))).per_gal == 0
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    (None, None), ("", None), ("  ", None), ("0", D(0)),
+    ("4", D(4)), ("8.125", D("8.125")), (".25", D(".25")),
+    ("100", D(100)),
+])
+def test_tax_rate_valid(raw, expected):
+    assert parse_local_tax_rate(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["-1", "101", "4%", "NaN", "Infinity", "1e2",
+                                  "0.12345", True, [], "4,5"])
+def test_tax_rate_invalid(raw):
+    with pytest.raises(ValueError, match="invalid_local_tax_rate"):
+        parse_local_tax_rate(raw)
+
+
+@pytest.mark.parametrize("source", ["automatic_balance_change", "user_confirmed_portal_balances"])
+@pytest.mark.parametrize("tax", [None, D(0), D(4), D(8)])
+def test_inferred_tax_preserves_gross_and_converts_all_units(source, tax):
+    # Synthetic 100-gallon delivery, total paid 312 dollars.
+    estimate = Estimate(date(2026, 1, 1), D(100), "propane", D(312),
+                        date(2026, 1, 2), None, None, source)
+    result = inferred_purchase_prices(estimate, "inferred_balance_change", tax_rate_percent=tax)
+    expected_charge = D(312) / (1 + tax / 100) if tax is not None else D(312)
+    assert result.per_gal == expected_charge / D(100)
+    assert result.per_kwh == result.per_gal / D("26.8")
+    assert result.per_ft3 == result.per_gal / D("35.97")
+    attrs = result.attributes("last_purchase_price_per_gal")
+    assert attrs["inferred_charge"] == 312
+    assert attrs["gross_price_per_gal"] == 3.12
+    assert attrs["gross_price_per_kwh"] == float(D("3.12") / D("26.8"))
+    assert attrs["gross_price_per_ft3"] == float(D("3.12") / D("35.97"))
+    assert attrs["price_inferred"]
+    assert attrs["inference_source"] == source
+    assert attrs["tax_rate_percent"] == (float(tax) if tax is not None else None)
+    assert attrs["estimated_pretax_charge"] == (float(expected_charge) if tax is not None else None)
+    assert attrs["price_basis"] == ("estimated_pretax_from_gross_and_configured_tax"
+                                   if tax is not None else "inferred_gross_account_balance_change")
+    assert estimate.charge == 312
+
+
+def test_verified_prices_have_no_inferred_tax_metadata():
+    result = prices(delivery())
+    assert result.per_gal == D("2.68")
+    attrs = result.attributes("last_purchase_price_per_gal")
+    assert attrs["tax_rate_percent"] is None
+    assert attrs["gross_price_per_gal"] is None
+    assert attrs["estimated_pretax_charge"] is None
+    assert not attrs["price_inferred"]

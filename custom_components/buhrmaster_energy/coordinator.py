@@ -5,10 +5,18 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .api import AuthError, PortalError
 from .identity import refresh_identity_status, verified_stable_key, STABLE_ACCOUNT_KEY
-from .const import DOMAIN, UPDATE_INTERVAL
+from .const import CONF_LOCAL_TAX_RATE, DOMAIN, UPDATE_INTERVAL
 from .storage import TransactionArchive, DeliveryPriceTracker
 from .history import OptionalPages, HistoryResult, PageStatus
-from .pricing import PurchasePrices, latest_purchase_prices, inferred_purchase_prices
+from .pricing import (PurchasePrices, latest_purchase_prices, inferred_purchase_prices,
+                      parse_local_tax_rate)
+from .inference import ReconciliationError
+
+INFERENCE_FALLBACK_STATUSES = (
+    "no_verified_purchase", "history_unverified", "missing_verified_price",
+    "archive_unavailable", "new_delivery_unpriced",
+)
+
 
 class Coordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry, client):
@@ -19,6 +27,15 @@ class Coordinator(DataUpdateCoordinator):
         self.entry = entry
         self.archive = TransactionArchive(hass, entry.entry_id)
         self.price_tracker = DeliveryPriceTracker(hass, entry.entry_id)
+
+    def _inferred_prices(self, estimate, status):
+        # Configuration is optional; malformed stored options must not block telemetry.
+        try:
+            rate = parse_local_tax_rate(getattr(self.entry, "options", {}).get(CONF_LOCAL_TAX_RATE))
+        except ValueError:
+            logging.getLogger(__name__).warning("Invalid local tax rate; using gross inferred purchase price")
+            rate = None
+        return inferred_purchase_prices(estimate, status, tax_rate_percent=rate)
 
     async def _async_update_data(self):
         try:
@@ -76,10 +93,30 @@ class Coordinator(DataUpdateCoordinator):
                 and prices.posted_on < data.delivery.last_delivery_date):
             prices = PurchasePrices(status="new_delivery_unpriced")
         # Do not override ambiguous transaction evidence with a balance estimate.
-        if estimate is not None and prices.status in (
-                "no_verified_purchase", "history_unverified", "missing_verified_price",
-                "archive_unavailable", "new_delivery_unpriced"):
-            prices = inferred_purchase_prices(estimate, inference_status)
+        if estimate is not None and prices.status in INFERENCE_FALLBACK_STATUSES:
+            prices = self._inferred_prices(estimate, inference_status)
         else:
             prices = replace(prices, inference_status=inference_status)
         return replace(data, optional=optional, prices=prices)
+
+    async def async_reconcile_delivery(self, **values):
+        """Backfill a single missing latest-delivery estimate using fresh account data."""
+        await self.async_refresh()
+        data = self.data
+        if not self.last_update_success or data is None:
+            raise ReconciliationError("reconciliation_refresh_failed")
+        if data.prices.inference_status in (
+            "optional_account_mismatch", "billing_inconsistent", "inference_unavailable",
+        ):
+            raise ReconciliationError("reconciliation_snapshot_changed")
+        if data.prices.status not in (*INFERENCE_FALLBACK_STATUSES, "inferred_balance_change"):
+            raise ReconciliationError("reconciliation_price_unavailable")
+        tracker = await self.price_tracker.async_reconcile(data, **values)
+        if self.data is data:
+            self.async_set_updated_data(replace(
+                data, prices=self._inferred_prices(tracker.estimate, tracker.status)
+            ))
+        else:
+            # A poll completed while saving. Let the latest verified snapshot
+            # select the saved estimate rather than publishing an older snapshot.
+            await self.async_request_refresh()

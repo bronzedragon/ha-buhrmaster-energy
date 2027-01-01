@@ -1,4 +1,4 @@
-# Buhrmaster Energy (v0.3.1 preview)
+# Buhrmaster Energy (v0.3.2 preview)
 
 Unofficial read-only Home Assistant integration for Buhrmaster Energy Group. Not affiliated with the provider. The account and delivery parsers were checked against captured portal responses. The core integration has been exercised on a live Home Assistant instance; new optional-page parsing still requires runtime acceptance.
 
@@ -48,9 +48,35 @@ inferred gross USD/gal = inferred charge / newly reported delivery gallons
 
 A valid comparison requires a newly advanced delivery date, positive gallons, matching fuel, unchanged known last-payment date and amount, a positive balance increase, and an account balance date not earlier than the delivery date. The tracker records the latest baseline after successful identity validation. A persistent, private per-entry store retains the baseline and latest estimate across restarts; removal of the config entry removes this state. It does not store raw portal pages, cookies or credentials. The comparison rejects gaps over 48 hours between observations and can wait up to 48 hours after a newly reported delivery for a balance increase. A changed payment, overlapping delivery, same-date volume correction, negative delta, mismatched optional account or inconsistent verified billing summary prevents inference. An initial refresh only creates a baseline. It cannot recover the pre-delivery balance retroactively; no historical records are fabricated.
 
-The heuristic cannot detect every unrelated fee, credit, correction or multiple deliveries between observations. A gross estimate may include tax, other charges or adjustments; no fixed tax rate or net fuel price is assumed. Inferred prices are identified by `pricing_status: inferred_balance_change`, `price_basis: inferred_gross_account_balance_change`, `price_inferred: true`, `inferred_charge`, `inferred_volume_gal`, `delivery_on` and `inference_status` attributes. A verified current transaction rate takes precedence and retains its fuel-only basis; ambiguous populated records do not get silently replaced with an estimate. Bioheat still needs an explicit blend for energy conversion; non-propane vapor rates remain unknown. Rates have no state class and represent historical purchase costs, not current market prices or inventory-weighted consumption costs. Do not treat them as measured consumption or authoritative invoices.
+The heuristic cannot detect every unrelated fee, credit, correction or multiple deliveries between observations. A gross estimate may include tax, other charges or adjustments; no tax rate is assumed by default. Gross inferred prices are identified by `pricing_status: inferred_balance_change`, `price_basis: inferred_gross_account_balance_change`, `price_inferred: true`, `inferred_charge`, `inferred_volume_gal`, `delivery_on` and `inference_status` attributes. A verified current transaction rate takes precedence and retains its fuel-only basis; ambiguous populated records do not get silently replaced with an estimate. Bioheat still needs an explicit blend for energy conversion; non-propane vapor rates remain unknown. Rates have no state class and represent historical purchase costs, not current market prices or inventory-weighted consumption costs. Do not treat them as measured consumption or authoritative invoices.
 
-Next: validate this inference against actual deliveries and optionally add an explicit user-confirmed historical backfill mechanism or verified invoice imports. No raw captures or account-specific identifiers are included.
+### Optional local fuel tax rate
+
+Under **Settings → Devices & services → Buhrmaster Energy → Configure**, enter the effective fuel sales tax percentage (e.g. `4` for 4%). Leave the field blank to show gross estimates, or enter `0` for an explicitly tax-free delivery. The integration reloads when saved.
+
+When configured, estimated pretax charge = gross inferred charge / (1 + tax rate / 100). The price sensors divide that estimated pretax charge by gallons and use the same pretax rate for the energy and vapor conversions. The original signed balance delta remains intact in local storage and the `inferred_charge` attribute. Additional attributes expose `tax_rate_percent`, `estimated_pretax_charge`, and `gross_price_per_gal`, `gross_price_per_kwh`, and `gross_price_per_ft3` as applicable. The adjusted price has `price_basis: estimated_pretax_from_gross_and_configured_tax` and is still inferred.
+
+This is a user-supplied **effective rate on the fuel**, not necessarily the general local sales-tax rate. Separate fees, discounts, tax exemptions or differences in historical tax rates may make the estimated pretax price inaccurate. Changing the setting recalculates the currently retained gross estimate (including a manually reconciled delivery) but neither modifies its stored amount nor rewrites past Home Assistant recorder history. Verified fuel-only prices are never tax-adjusted.
+
+### One-time reconciliation of the latest delivery
+
+If the integration was installed after the latest delivery, open **Developer tools → Actions → Buhrmaster Energy: Reconcile last delivery cost**. Select your config entry, enter the exact latest delivery date and gallons, the signed portal balances before and after that delivery, and the after-balance date as reported by the portal. Confirm the balance difference is attributable to the delivery alone (no intervening payments, fees or other adjustments). The example below is synthetic; replace every field with your own observed values:
+
+```yaml
+action: buhrmaster_energy.reconcile_delivery
+data:
+  config_entry_id: YOUR_CONFIG_ENTRY_ID
+  delivery_date: "2025-02-02"
+  volume_gal: "35"
+  balance_before: "-250.00"
+  balance_after: "-110.00"
+  balance_after_date: "2025-02-05"
+  confirmed: true
+```
+
+The admin-only action refreshes account data, verifies date and quantity against the latest authenticated delivery, and requires the after-balance date to be no later than the current portal balance date. If the current balance is reported for the same date, it must match the supplied after-balance. An earlier historical after-balance may be entered when a later payment changed the current balance; the user's confirmation is required because the portal does not expose the historical ledger. Conflicting or verified current estimates are not overwritten. A successful reconciliation is persisted with `inference_source: user_confirmed_portal_balances` and updates the existing price sensors. Repeating an identical reconciliation is safe. No new account data is submitted to the utility; the action affects only the local inferred-cost store. It does not automatically rewrite past recorder data or historical statistics. Future deliveries continue to use the automatic balance-change tracker.
+
+Next: validate inference against additional actual deliveries and consider verified invoice imports. No raw captures or account-specific identifiers are included.
 
 ## Branding
 

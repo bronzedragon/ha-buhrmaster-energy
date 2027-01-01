@@ -1,0 +1,35 @@
+reconcile_delivery:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: buhrmaster_energy
+    delivery_date:
+      required: true
+      selector:
+        date:
+    volume_gal:
+      required: true
+      example: "35.25"
+      selector:
+        text:
+    balance_before:
+      required: true
+      example: "-250.00"
+      selector:
+        text:
+    balance_after:
+      required: true
+      example: "-110.00"
+      selector:
+        text:
+    balance_after_date:
+      required: true
+      selector:
+        date:
+    confirmed:
+      required: true
+      default: false
+      selector:
+        boolean:

@@ -1,9 +1,10 @@
 """Per-entry verified archive and separate local balance-inference state."""
+from asyncio import Lock
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
 from .history import PageStatus, Transaction, merge_records
-from .inference import Tracker, Observation, observe
+from .inference import Tracker, Observation, observe, reconcile
 
 
 def history_store(hass, entry_id):
@@ -37,11 +38,22 @@ class DeliveryPriceTracker:
 
     def __init__(self, hass, entry_id):
         self.store = inference_store(hass, entry_id)
+        self.lock = Lock()
+
+    async def _load(self):
+        raw = await self.store.async_load()
+        return Tracker.from_dict(raw) if raw else Tracker()
 
     async def async_update(self, snapshot):
-        current = Observation.from_snapshot(snapshot)
-        raw = await self.store.async_load()
-        state = Tracker.from_dict(raw) if raw else Tracker()
-        updated = observe(state, current)
-        await self.store.async_save(updated.to_dict())
-        return updated
+        async with self.lock:
+            updated = observe(await self._load(), Observation.from_snapshot(snapshot))
+            await self.store.async_save(updated.to_dict())
+            return updated
+
+    async def async_reconcile(self, snapshot, **values):
+        async with self.lock:
+            state = await self._load()
+            updated = reconcile(state, Observation.from_snapshot(snapshot), **values)
+            if updated != state:
+                await self.store.async_save(updated.to_dict())
+            return updated

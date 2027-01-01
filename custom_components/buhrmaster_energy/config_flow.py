@@ -2,16 +2,23 @@ import aiohttp
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_USERNAME, CONF_PASSWORD
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 from .api import Client, AuthError, UnsupportedPortal, PortalError
-from .const import DOMAIN
+from .const import CONF_LOCAL_TAX_RATE, DOMAIN
+from .pricing import parse_local_tax_rate
 from .identity import STABLE_ACCOUNT_KEY, verified_stable_key, identity_status, refresh_identity_status
 
 ORIGINAL_SELECTOR = 'original_account_selector'
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return BuhrmasterOptionsFlow()
 
     async def _validate(self, data):
         session = async_create_clientsession(self.hass, auto_cleanup=False)
@@ -78,3 +85,30 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_reauth_confirm(self, user_input=None):
         return await self._form('reauth_confirm',user_input)
+
+
+class BuhrmasterOptionsFlow(config_entries.OptionsFlowWithReload):
+    """Configure an optional effective fuel sales-tax percentage per account."""
+
+    async def async_step_init(self, user_input=None):
+        errors = {}
+        options = dict(self.config_entry.options)
+        if user_input is not None:
+            try:
+                rate = parse_local_tax_rate(user_input.get(CONF_LOCAL_TAX_RATE))
+            except ValueError:
+                errors[CONF_LOCAL_TAX_RATE] = "invalid_local_tax_rate"
+            else:
+                if rate is None:
+                    options.pop(CONF_LOCAL_TAX_RATE, None)
+                else:
+                    options[CONF_LOCAL_TAX_RATE] = format(rate, "f")
+                return self.async_create_entry(title="", data=options)
+        schema = vol.Schema({vol.Optional(CONF_LOCAL_TAX_RATE): TextSelector()})
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input if user_input is not None else options
+            ),
+            errors=errors,
+        )

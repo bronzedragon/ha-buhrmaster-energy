@@ -5,7 +5,7 @@ No individual ledger entries are created from this heuristic.
 """
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from .fuels import classify_fuel
 
 MAX_GAP = timedelta(hours=48)
@@ -80,8 +80,9 @@ class Estimate:
     fuel: str
     charge: Decimal
     balance_date: date
-    before_observed_at: datetime
-    after_observed_at: datetime
+    before_observed_at: datetime | None
+    after_observed_at: datetime | None
+    source: str = "automatic_balance_change"
 
     @property
     def delivery_key(self):
@@ -90,20 +91,25 @@ class Estimate:
     def to_dict(self):
         return dict(delivery_date=self.delivery_date.isoformat(), volume_gal=str(self.volume_gal),
                     fuel=self.fuel, charge=str(self.charge), balance_date=self.balance_date.isoformat(),
-                    before_observed_at=self.before_observed_at.isoformat(),
-                    after_observed_at=self.after_observed_at.isoformat())
+                    before_observed_at=self.before_observed_at.isoformat() if self.before_observed_at else None,
+                    after_observed_at=self.after_observed_at.isoformat() if self.after_observed_at else None,
+                    source=self.source)
 
     @classmethod
     def from_dict(cls, data):
         volume, charge = _decimal(data["volume_gal"]), _decimal(data["charge"])
         if volume is None or charge is None or volume <= 0 or charge <= 0:
             raise ValueError("Invalid inferred purchase")
-        before = datetime.fromisoformat(data["before_observed_at"])
-        after = datetime.fromisoformat(data["after_observed_at"])
-        if before.tzinfo is None or after.tzinfo is None or after < before:
-            raise ValueError("Invalid comparison timestamps")
+        source = data.get("source", "automatic_balance_change")
+        before = datetime.fromisoformat(data["before_observed_at"]) if data.get("before_observed_at") else None
+        after = datetime.fromisoformat(data["after_observed_at"]) if data.get("after_observed_at") else None
+        if source == "automatic_balance_change":
+            if before is None or after is None or before.tzinfo is None or after.tzinfo is None or after < before:
+                raise ValueError("Invalid comparison timestamps")
+        elif source != "user_confirmed_portal_balances" or before is not None or after is not None:
+            raise ValueError("Invalid comparison provenance")
         return cls(date.fromisoformat(data["delivery_date"]), volume, data["fuel"], charge,
-                   date.fromisoformat(data["balance_date"]), before, after)
+                   date.fromisoformat(data["balance_date"]), before, after, source)
 
 
 @dataclass(frozen=True)
@@ -181,3 +187,56 @@ def observe(state: Tracker, current: Observation) -> Tracker:
             or classify_fuel(current.fuel).category not in ("liquid_fuel", "liquefied_gas")):
         return Tracker(last=current, status="delivery_change_unverified")
     return _candidate(last, current, current.observed_at)
+
+
+class ReconciliationError(ValueError):
+    """Validation failure; message is a non-sensitive translation key."""
+
+
+def reconcile(state: Tracker, current: Observation, *, delivery_date, volume_gal,
+              balance_before, balance_after, balance_after_date, confirmed) -> Tracker:
+    """Backfill the current latest delivery from user-confirmed historic portal values.
+
+    Never construct a provider transaction or invented historical observation.
+    The current authenticated snapshot supplies the fuel, delivery date and volume.
+    """
+    if confirmed is not True:
+        raise ReconciliationError("reconciliation_confirmation_required")
+    try:
+        delivery_on = date.fromisoformat(str(delivery_date))
+        posted_on = date.fromisoformat(str(balance_after_date))
+        volume = Decimal(str(volume_gal))
+        before, after = Decimal(str(balance_before)), Decimal(str(balance_after))
+        if not all(v.is_finite() for v in (volume, before, after)) or volume <= 0:
+            raise ValueError()
+        if any(abs(v) > Decimal("1000000000") or v != v.quantize(Decimal("0.01"))
+               for v in (before, after)):
+            raise ValueError()
+    except (ValueError, TypeError, InvalidOperation):
+        raise ReconciliationError("reconciliation_invalid_values") from None
+
+    if (current.delivery_date != delivery_on or current.volume_gal != volume
+            or classify_fuel(current.fuel).category not in ("liquid_fuel", "liquefied_gas")):
+        raise ReconciliationError("reconciliation_delivery_mismatch")
+    if posted_on < delivery_on or posted_on > current.balance_date:
+        raise ReconciliationError("reconciliation_invalid_date")
+    if posted_on == current.balance_date and after != current.balance:
+        raise ReconciliationError("reconciliation_balance_mismatch")
+    charge = after - before
+    if charge <= 0:
+        raise ReconciliationError("reconciliation_nonpositive_charge")
+    last = state.last
+    if (last is None or last.delivery_key != current.delivery_key
+            or last.balance_date != current.balance_date or last.balance != current.balance
+            or last.payment_key != current.payment_key):
+        raise ReconciliationError("reconciliation_snapshot_changed")
+    if state.pending_base is not None:
+        raise ReconciliationError("reconciliation_pending_delivery")
+    if state.estimate is not None:
+        if state.estimate.delivery_key == current.delivery_key and state.estimate.charge == charge:
+            return state
+        raise ReconciliationError("reconciliation_existing_estimate")
+
+    estimate = Estimate(delivery_on, volume, current.fuel, charge, posted_on, None, None,
+                        "user_confirmed_portal_balances")
+    return Tracker(last=last, estimate=estimate, status="inferred_balance_change")

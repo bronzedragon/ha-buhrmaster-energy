@@ -1,5 +1,17 @@
 """Buhrmaster Energy integration."""
 # Lazy imports allow standalone parser tests without Home Assistant installed.
+
+def CONFIG_SCHEMA(config):
+    from homeassistant.helpers import config_validation as cv
+    from .const import DOMAIN
+    return cv.config_entry_only_config_schema(DOMAIN)(config)
+
+
+async def async_setup(hass, config):
+    from .services import async_setup_services
+    async_setup_services(hass)
+    return True
+
 async def async_setup_entry(hass, entry):
     from homeassistant.helpers.aiohttp_client import async_create_clientsession
     from .api import Client
