@@ -28,7 +28,8 @@ def options_flow(monkeypatch):
             return {"type": "create_entry", **kwargs}
 
     class TextSelector:
-        pass
+        def __call__(self, value):
+            return str(value)
 
     for name, attrs in [
         ("homeassistant", {}),
