@@ -108,5 +108,19 @@
     "reconciliation_storage_failed": {
       "message": "Unable to save the local price reconciliation."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Fuel purchase price",
+        "description": "Enter the effective sales tax percentage applied to your fuel deliveries (for example, 4 for 4%). Leave blank to keep gross inferred purchase prices. Only estimates are adjusted; verified fuel-only prices are unchanged.",
+        "data": {
+          "local_tax_rate_percent": "Local fuel sales tax (%)"
+        }
+      }
+    },
+    "error": {
+      "invalid_local_tax_rate": "Enter a percentage from 0 to 100 with up to four decimal places, or leave blank."
+    }
   }
 }

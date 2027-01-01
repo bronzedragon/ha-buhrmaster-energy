@@ -1,5 +1,7 @@
 ## v0.3.2
 
+- Add an optional per-account effective fuel tax percentage, with automatic options reload, estimated pretax rates and preserved gross charge/rate attributes. Leave unset for backward-compatible gross pricing; never adjust verified fuel-only transactions.
+
 - Add administrator-only `reconcile_delivery` action for a missing latest-delivery estimate, using historical signed portal balances explicitly confirmed by the user.
 - Refresh and validate the account and exact latest delivery date/volume before writing; reject inconsistent billing, nonpositive deltas, mismatched dates, existing conflicting estimates, pending deliveries, and unconfirmed input.
 - Persist the reconciled estimate with `user_confirmed_portal_balances` provenance, no invented observation timestamps, and no provider transaction creation. Preserve automatic inference for future deliveries and old automatic storage format compatibility.

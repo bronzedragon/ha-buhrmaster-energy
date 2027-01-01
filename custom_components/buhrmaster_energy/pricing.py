@@ -1,7 +1,8 @@
-"""Verified fuel rates and separately labeled inferred gross purchase costs."""
+"""Verified fuel rates and clearly labeled inferred gross or pretax costs."""
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+import re
 
 from .conversions import price_per_kwh, price_per_vapor_ft3
 from .fuels import classify_fuel
@@ -23,6 +24,11 @@ class PurchasePrices:
     inferred_charge: Decimal | None = None
     inferred_volume_gal: Decimal | None = None
     inference_source: str | None = None
+    tax_rate_percent: Decimal | None = None
+    estimated_pretax_charge: Decimal | None = None
+    gross_per_gal: Decimal | None = None
+    gross_per_kwh: Decimal | None = None
+    gross_per_ft3: Decimal | None = None
 
     def attributes(self, key):
         basis = {
@@ -50,6 +56,11 @@ class PurchasePrices:
             "inferred_volume_gal": float(self.inferred_volume_gal) if self.inferred_volume_gal is not None else None,
             "price_inferred": self.inferred_charge is not None,
             "inference_source": self.inference_source,
+            "tax_rate_percent": float(self.tax_rate_percent) if self.tax_rate_percent is not None else None,
+            "estimated_pretax_charge": float(self.estimated_pretax_charge) if self.estimated_pretax_charge is not None else None,
+            "gross_price_per_gal": float(self.gross_per_gal) if self.gross_per_gal is not None else None,
+            "gross_price_per_kwh": float(self.gross_per_kwh) if self.gross_per_kwh is not None else None,
+            "gross_price_per_ft3": float(self.gross_per_ft3) if self.gross_per_ft3 is not None else None,
             "quantity_basis": basis,
             "conversion_estimated": basis != "liquid_gallon",
             "biodiesel_percent": (
@@ -95,16 +106,41 @@ def latest_purchase_prices(history_status, records, current_fuel):
 
 
 
-def inferred_purchase_prices(estimate, inference_status):
-    """Convert an inferred gross charge, not a verified fuel-only price."""
-    per_gal = estimate.charge / estimate.volume_gal
+def parse_local_tax_rate(value):
+    """Validate an optional percentage; blank means no assumed tax rate."""
+    if value is None:
+        return None
+    raw = (format(value, "f") if isinstance(value, Decimal) else str(value)).strip()
+    if not raw:
+        return None
+    if not re.fullmatch(r"(?:[0-9]{1,3}(?:\.[0-9]{1,4})?|\.[0-9]{1,4})", raw):
+        raise ValueError("invalid_local_tax_rate")
+    rate = Decimal(raw)
+    if not 0 <= rate <= 100:
+        raise ValueError("invalid_local_tax_rate")
+    return rate
+
+
+def inferred_purchase_prices(estimate, inference_status, *, tax_rate_percent=None):
+    """Convert a gross charge; optionally estimate the pretax cost."""
+    tax_rate = parse_local_tax_rate(tax_rate_percent)
+    gross_per_gal = estimate.charge / estimate.volume_gal
+    pretax_charge = (estimate.charge / (1 + tax_rate / 100)
+                     if tax_rate is not None else None)
+    per_gal = (pretax_charge / estimate.volume_gal
+               if pretax_charge is not None else gross_per_gal)
     return PurchasePrices(
         status="inferred_balance_change", posted_on=estimate.balance_date,
         fuel_identifier=estimate.fuel, per_gal=per_gal,
         per_kwh=price_per_kwh(per_gal, estimate.fuel),
         per_ft3=price_per_vapor_ft3(per_gal, estimate.fuel),
-        price_basis="inferred_gross_account_balance_change",
+        price_basis=("estimated_pretax_from_gross_and_configured_tax"
+                     if tax_rate is not None else "inferred_gross_account_balance_change"),
         inference_status=inference_status, delivery_on=estimate.delivery_date,
         inferred_charge=estimate.charge, inferred_volume_gal=estimate.volume_gal,
         inference_source=estimate.source,
+        tax_rate_percent=tax_rate, estimated_pretax_charge=pretax_charge,
+        gross_per_gal=gross_per_gal,
+        gross_per_kwh=price_per_kwh(gross_per_gal, estimate.fuel),
+        gross_per_ft3=price_per_vapor_ft3(gross_per_gal, estimate.fuel),
     )

@@ -123,14 +123,16 @@ def test_poll_recovers_when_live_identity_returns(coordinator_module):
     coordinator.hass.config_entries.async_update_entry.assert_not_called()
 
 
-def test_manual_reconciliation_persists_and_publishes(coordinator_module):
+@pytest.mark.parametrize('rate', [None, '4', '8', 'invalid'])
+def test_manual_reconciliation_persists_and_publishes(coordinator_module, rate):
     from datetime import date
     from decimal import Decimal
     from custom_components.buhrmaster_energy.api import Snapshot
     from custom_components.buhrmaster_energy.pricing import PurchasePrices
     from custom_components.buhrmaster_energy.inference import ReconciliationError
     m = coordinator_module
-    entry = SimpleNamespace(entry_id="synthetic-reconciliation", unique_id="a" * 64)
+    entry = SimpleNamespace(entry_id="synthetic-reconciliation", unique_id="a" * 64,
+                            data={}, options={"local_tax_rate_percent": rate})
     c = m.Coordinator(SimpleNamespace(), entry, SimpleNamespace())
     snapshot = Snapshot(
         "a" * 64,
@@ -152,11 +154,31 @@ def test_manual_reconciliation_persists_and_publishes(coordinator_module):
         await c.async_reconcile_delivery(**values)
         c.async_refresh.assert_awaited_once()
         updated = c.async_set_updated_data.call_args.args[0]
-        assert updated.prices.per_gal == Decimal("4")
+        expected_rate = Decimal(rate) if rate in ("4", "8") else None
+        expected_charge = (Decimal("140") / (1 + expected_rate / 100)
+                           if expected_rate is not None else Decimal("140"))
+        assert updated.prices.per_gal == expected_charge / Decimal("35")
+        assert updated.prices.tax_rate_percent == expected_rate
+        assert updated.prices.inferred_charge == Decimal("140")
         assert updated.prices.inference_source == "user_confirmed_portal_balances"
         restarted = m.Coordinator(SimpleNamespace(), entry, SimpleNamespace())
         saved = await restarted.price_tracker.async_update(snapshot)
         assert saved.estimate.charge == Decimal("140")
+        # Reloading with a different rate reuses the persisted gross estimate.
+        entry.options = {"local_tax_rate_percent": "4"}
+        restarted.client = SimpleNamespace(
+            snapshot=AsyncMock(return_value=snapshot),
+            optional_pages=AsyncMock(return_value=m.OptionalPages()),
+        )
+        refreshed = await restarted._async_update_data()
+        assert refreshed.prices.tax_rate_percent == Decimal("4")
+        assert refreshed.prices.per_gal == (Decimal("140") / Decimal("1.04")) / Decimal("35")
+        assert refreshed.prices.inferred_charge == Decimal("140")
+        # Resetting the setting restores gross pricing, without another reconciliation.
+        entry.options = {}
+        refreshed = await restarted._async_update_data()
+        assert refreshed.prices.per_gal == Decimal("4")
+        assert refreshed.prices.tax_rate_percent is None
         c.last_update_success = False
         with pytest.raises(ReconciliationError, match="reconciliation_refresh_failed"):
             await c.async_reconcile_delivery(**values)
