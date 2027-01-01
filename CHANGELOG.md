@@ -1,3 +1,7 @@
+## v0.3.3
+
+- Suggest display precision of three decimal places for USD/gal and five for USD/kWh and USD/ft³. Keep native price values, entity IDs, stored delivery estimates, and calculations unchanged.
+
 ## v0.3.2
 
 - Add an optional per-account effective fuel tax percentage, with automatic options reload, estimated pretax rates and preserved gross charge/rate attributes. Leave unset for backward-compatible gross pricing; never adjust verified fuel-only transactions.
