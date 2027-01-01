@@ -22,6 +22,7 @@ class PurchasePrices:
     delivery_on: date | None = None
     inferred_charge: Decimal | None = None
     inferred_volume_gal: Decimal | None = None
+    inference_source: str | None = None
 
     def attributes(self, key):
         basis = {
@@ -48,6 +49,7 @@ class PurchasePrices:
             "inferred_charge": float(self.inferred_charge) if self.inferred_charge is not None else None,
             "inferred_volume_gal": float(self.inferred_volume_gal) if self.inferred_volume_gal is not None else None,
             "price_inferred": self.inferred_charge is not None,
+            "inference_source": self.inference_source,
             "quantity_basis": basis,
             "conversion_estimated": basis != "liquid_gallon",
             "biodiesel_percent": (
@@ -104,4 +106,5 @@ def inferred_purchase_prices(estimate, inference_status):
         price_basis="inferred_gross_account_balance_change",
         inference_status=inference_status, delivery_on=estimate.delivery_date,
         inferred_charge=estimate.charge, inferred_volume_gal=estimate.volume_gal,
+        inference_source=estimate.source,
     )

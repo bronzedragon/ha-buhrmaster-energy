@@ -9,6 +9,13 @@ from .const import DOMAIN, UPDATE_INTERVAL
 from .storage import TransactionArchive, DeliveryPriceTracker
 from .history import OptionalPages, HistoryResult, PageStatus
 from .pricing import PurchasePrices, latest_purchase_prices, inferred_purchase_prices
+from .inference import ReconciliationError
+
+INFERENCE_FALLBACK_STATUSES = (
+    "no_verified_purchase", "history_unverified", "missing_verified_price",
+    "archive_unavailable", "new_delivery_unpriced",
+)
+
 
 class Coordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry, client):
@@ -76,10 +83,30 @@ class Coordinator(DataUpdateCoordinator):
                 and prices.posted_on < data.delivery.last_delivery_date):
             prices = PurchasePrices(status="new_delivery_unpriced")
         # Do not override ambiguous transaction evidence with a balance estimate.
-        if estimate is not None and prices.status in (
-                "no_verified_purchase", "history_unverified", "missing_verified_price",
-                "archive_unavailable", "new_delivery_unpriced"):
+        if estimate is not None and prices.status in INFERENCE_FALLBACK_STATUSES:
             prices = inferred_purchase_prices(estimate, inference_status)
         else:
             prices = replace(prices, inference_status=inference_status)
         return replace(data, optional=optional, prices=prices)
+
+    async def async_reconcile_delivery(self, **values):
+        """Backfill a single missing latest-delivery estimate using fresh account data."""
+        await self.async_refresh()
+        data = self.data
+        if not self.last_update_success or data is None:
+            raise ReconciliationError("reconciliation_refresh_failed")
+        if data.prices.inference_status in (
+            "optional_account_mismatch", "billing_inconsistent", "inference_unavailable",
+        ):
+            raise ReconciliationError("reconciliation_snapshot_changed")
+        if data.prices.status not in (*INFERENCE_FALLBACK_STATUSES, "inferred_balance_change"):
+            raise ReconciliationError("reconciliation_price_unavailable")
+        tracker = await self.price_tracker.async_reconcile(data, **values)
+        if self.data is data:
+            self.async_set_updated_data(replace(
+                data, prices=inferred_purchase_prices(tracker.estimate, tracker.status)
+            ))
+        else:
+            # A poll completed while saving. Let the latest verified snapshot
+            # select the saved estimate rather than publishing an older snapshot.
+            await self.async_request_refresh()

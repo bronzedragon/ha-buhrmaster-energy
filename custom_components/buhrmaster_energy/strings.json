@@ -31,5 +31,82 @@
       "reauth_successful": "Reauthentication successful.",
       "wrong_account": "The credentials belong to a different account."
     }
+  },
+  "services": {
+    "reconcile_delivery": {
+      "name": "Reconcile last delivery cost",
+      "description": "Backfill an inferred gross delivery cost from two observed portal balances. Does not change your Buhrmaster account.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Select the loaded Buhrmaster Energy configuration entry."
+        },
+        "delivery_date": {
+          "name": "Delivery date",
+          "description": "Must match the current latest delivery date in the portal."
+        },
+        "volume_gal": {
+          "name": "Delivered gallons",
+          "description": "Must match the current latest delivery volume."
+        },
+        "balance_before": {
+          "name": "Balance before delivery (USD)",
+          "description": "Use the signed account balance from before the delivery; a credit is negative."
+        },
+        "balance_after": {
+          "name": "Balance after delivery (USD)",
+          "description": "Use the signed account balance after the delivery charge appeared."
+        },
+        "balance_after_date": {
+          "name": "After-balance date",
+          "description": "The date printed in the portal for the after-delivery balance."
+        },
+        "confirmed": {
+          "name": "Confirm reconciliation",
+          "description": "Confirm these values came from the same account and no payments, credits, fees or other changes intervened."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "reconciliation_confirmation_required": {
+      "message": "Confirm that the balance change can be attributed to this delivery."
+    },
+    "reconciliation_invalid_values": {
+      "message": "Enter valid dates, positive gallons and signed USD amounts, to the nearest cent."
+    },
+    "reconciliation_delivery_mismatch": {
+      "message": "The date or volume does not match the latest authenticated delivery."
+    },
+    "reconciliation_invalid_date": {
+      "message": "The after-balance date must be between the delivery date and the latest account balance date."
+    },
+    "reconciliation_balance_mismatch": {
+      "message": "The entered after-balance disagrees with the current portal balance for that date."
+    },
+    "reconciliation_nonpositive_charge": {
+      "message": "The after-balance must be greater than the before-balance."
+    },
+    "reconciliation_snapshot_changed": {
+      "message": "The available account snapshots are inconsistent. Retry after the next successful refresh."
+    },
+    "reconciliation_pending_delivery": {
+      "message": "A delivery is waiting for a balance change. Allow automatic reconciliation to finish first."
+    },
+    "reconciliation_existing_estimate": {
+      "message": "A different estimate already exists for this delivery and was not overwritten."
+    },
+    "reconciliation_refresh_failed": {
+      "message": "Unable to refresh the authenticated account. Try again later."
+    },
+    "reconciliation_price_unavailable": {
+      "message": "Verified or ambiguous price evidence prevents manual reconciliation."
+    },
+    "reconciliation_entry_not_loaded": {
+      "message": "Select a loaded Buhrmaster Energy account."
+    },
+    "reconciliation_storage_failed": {
+      "message": "Unable to save the local price reconciliation."
+    }
   }
 }

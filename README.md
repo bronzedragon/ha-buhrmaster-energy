@@ -1,4 +1,4 @@
-# Buhrmaster Energy (v0.3.1 preview)
+# Buhrmaster Energy (v0.3.2 preview)
 
 Unofficial read-only Home Assistant integration for Buhrmaster Energy Group. Not affiliated with the provider. The account and delivery parsers were checked against captured portal responses. The core integration has been exercised on a live Home Assistant instance; new optional-page parsing still requires runtime acceptance.
 
@@ -50,7 +50,25 @@ A valid comparison requires a newly advanced delivery date, positive gallons, ma
 
 The heuristic cannot detect every unrelated fee, credit, correction or multiple deliveries between observations. A gross estimate may include tax, other charges or adjustments; no fixed tax rate or net fuel price is assumed. Inferred prices are identified by `pricing_status: inferred_balance_change`, `price_basis: inferred_gross_account_balance_change`, `price_inferred: true`, `inferred_charge`, `inferred_volume_gal`, `delivery_on` and `inference_status` attributes. A verified current transaction rate takes precedence and retains its fuel-only basis; ambiguous populated records do not get silently replaced with an estimate. Bioheat still needs an explicit blend for energy conversion; non-propane vapor rates remain unknown. Rates have no state class and represent historical purchase costs, not current market prices or inventory-weighted consumption costs. Do not treat them as measured consumption or authoritative invoices.
 
-Next: validate this inference against actual deliveries and optionally add an explicit user-confirmed historical backfill mechanism or verified invoice imports. No raw captures or account-specific identifiers are included.
+### One-time reconciliation of the latest delivery
+
+If the integration was installed after the latest delivery, open **Developer tools → Actions → Buhrmaster Energy: Reconcile last delivery cost**. Select your config entry, enter the exact latest delivery date and gallons, the signed portal balances before and after that delivery, and the after-balance date as reported by the portal. Confirm the balance difference is attributable to the delivery alone (no intervening payments, fees or other adjustments). The example below is synthetic; replace every field with your own observed values:
+
+```yaml
+action: buhrmaster_energy.reconcile_delivery
+data:
+  config_entry_id: YOUR_CONFIG_ENTRY_ID
+  delivery_date: "2025-02-02"
+  volume_gal: "35"
+  balance_before: "-250.00"
+  balance_after: "-110.00"
+  balance_after_date: "2025-02-05"
+  confirmed: true
+```
+
+The admin-only action refreshes account data, verifies date and quantity against the latest authenticated delivery, and requires the after-balance date to be no later than the current portal balance date. If the current balance is reported for the same date, it must match the supplied after-balance. An earlier historical after-balance may be entered when a later payment changed the current balance; the user's confirmation is required because the portal does not expose the historical ledger. Conflicting or verified current estimates are not overwritten. A successful reconciliation is persisted with `inference_source: user_confirmed_portal_balances` and updates the existing price sensors. Repeating an identical reconciliation is safe. No new account data is submitted to the utility; the action affects only the local inferred-cost store. It does not automatically rewrite past recorder data or historical statistics. Future deliveries continue to use the automatic balance-change tracker.
+
+Next: validate inference against additional actual deliveries and consider verified invoice imports. No raw captures or account-specific identifiers are included.
 
 ## Branding
 
